@@ -130,7 +130,11 @@ class ScreensTest : Shots() {
     @Test fun find() = shoot("03-find", tab = Tab.FIND) { FindScreen("", emptyList(), discover, HomeLook(), {}, {}, {}, {}, {}) }
     @Test fun mine() = shoot("04-mine", tab = Tab.MINE) { MineScreen(Library(listOf(null to true, "movie" to false, "series" to false), going + List(8) { title(it) }), HomeLook(), { _, _ -> }, {}, {}, {}) }
     @Test fun mineEmpty() = shoot("05-mine-empty", Look(seed = 0xFFD8572A.toInt(), amoled = true), tab = Tab.MINE) { MineScreen(Library(), HomeLook(), { _, _ -> }, {}, {}, {}) }
-    @Test fun addons() = shoot("06-addons", tab = Tab.ADDONS) { AddonsScreen(addons, addons, {}, {}, {}, {}) }
+    @Test fun loads() = shoot("06-loads", tab = Tab.LOADS) {
+        val a = Load("tt1", "tt1", "movie", "Интерстеллар", voice = "Дубляж", year = 2014, state = Load.State.GOING, part = 0.42f, bytes = 1_400_000_000)
+        val e = List(5) { Load("tt2:1:${it + 1}", "tt2", "series", "Наруто", season = 1, episode = it + 1, episodeName = "Серия", state = if (it < 3) Load.State.DONE else Load.State.WAIT, part = if (it < 3) 1f else 0f, bytes = if (it < 3) 300_000_000 else 0) }
+        LoadsScreen(e + a, "", 42_000_000_000, true, {}, {}, {}, {}, {})
+    }
     @Test fun title() = shoot("07-title") { TitleScreen(details, null, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}) }
 }
 

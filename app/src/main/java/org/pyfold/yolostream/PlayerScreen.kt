@@ -49,6 +49,7 @@ interface Controls {
     fun outer(s: Sub)
     fun silence()
     fun shift(ms: Long)
+    fun boost(db: Int)
     fun sleep(minutes: Int)
     fun pip()
     fun close()
@@ -163,7 +164,7 @@ fun PlayerScreen(f: Film, look: PlayerLook, choice: Choice, torrents: Boolean, c
         AnimatedVisibility(shown && locked, Modifier.align(Alignment.CenterStart).safeDrawingPadding().padding(16.dp), enter = fadeIn(), exit = fadeOut()) {
             RoundButton(D.drawable.ic_lock_open, "Разблокировать") { locked = false }
         }
-        if (f.waiting && f.error == null) Waiting(f)
+        if (f.waiting && f.error == null) Waiting(f) { sheet = "sources" }
         f.error?.let { Failure(it, f, c) { sheet = "sources" } }
         val said = drag?.let { D.drawable.ic_swipe to clock(it) + "  " + (if (it >= f.at) "+" else "−") + clock(abs(it - f.at)) } ?: if (fast) D.drawable.ic_speed to times(look.holdSpeed) else hint
         said?.let { (i, t) ->
@@ -173,6 +174,9 @@ fun PlayerScreen(f: Film, look: PlayerLook, choice: Choice, torrents: Boolean, c
             }
         }
         val left = f.long - f.at
+        AnimatedVisibility(!shown && !locked && f.skip != null, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(16.dp), enter = fadeIn(Motion.fade()) + slideInHorizontally(Motion.move()) { it / 2 }, exit = fadeOut(Motion.fade())) {
+            BigButton("Пропустить", icon = D.drawable.ic_skip_next) { now.skip?.let(c::seek) }
+        }
         if (!shown && !locked && f.next != null && f.long > 600_000 && left in 1..35_000) {
             BigButton("Дальше: ${f.next.season}×${f.next.number}", Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(16.dp), D.drawable.ic_skip_next, onClick = c::next)
         }
@@ -192,12 +196,18 @@ private fun Words(text: String, look: PlayerLook, modifier: Modifier) {
 }
 
 @Composable
-private fun BoxScope.Waiting(f: Film) {
+private fun BoxScope.Waiting(f: Film, onSources: () -> Unit) {
+    var long by remember(f.source) { mutableStateOf(false) }
+    LaunchedEffect(f.source) {
+        delay(8_000)
+        long = true
+    }
     Column(Modifier.align(Alignment.Center), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
         CircularProgressIndicator(Modifier.size(64.dp), MaterialTheme.colorScheme.primary, 7.dp, Color.White.copy(alpha = 0.15f), StrokeCap.Round)
         val t = f.torrent
         val text = listOfNotNull(f.stage.ifEmpty { null }, t?.let { "${it.peers} участников · ${size(it.speed.toLong())}/с" }).joinToString("\n")
         if (text.isNotEmpty()) Text(text, color = Color.White, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        if (long && f.sources.size > 1) BigButton("Другой источник", icon = D.drawable.ic_high_quality, quiet = true, onClick = onSources)
     }
 }
 
@@ -237,15 +247,15 @@ private fun Panel(f: Film, look: PlayerLook, fill: Int, drag: Long?, c: Controls
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-            if (look.skip > 0 && f.series && f.at in 5_000..420_000) {
-                Row(Modifier.align(Alignment.End).clip(LocalForm.current.shape(22)).background(colors.secondaryContainer).clickable(role = Role.Button) { c.seek(f.at + look.skip * 1000L) }.padding(horizontal = 18.dp, vertical = 13.dp)) {
-                    Text("Заставка +${look.skip} с", color = colors.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
+            if (f.skip != null || look.skip > 0 && f.series && f.at in 5_000..420_000) {
+                Row(Modifier.align(Alignment.End).clip(LocalForm.current.shape(22)).background(colors.secondaryContainer).clickable(role = Role.Button) { c.seek(f.skip ?: (f.at + look.skip * 1000L)) }.padding(horizontal = 18.dp, vertical = 13.dp)) {
+                    Text(if (f.skip != null) "Пропустить" else "Заставка +${look.skip} с", color = colors.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
                 }
             }
             Track(f, drag, onDrag, c::seek)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text("${clock(drag ?: f.at)} / ${clock(f.long)}", Modifier.weight(1f).padding(start = 6.dp), color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                if (f.sleep > 0) Mark("${f.sleep} мин")
+                if (f.sleep != 0) Mark(if (f.sleep < 0) "до конца серии" else "${f.sleep} мин")
                 if (f.speed != 1f) Mark(times(f.speed))
                 RoundButton(D.drawable.ic_subtitles, "Субтитры", color = glass) { onSheet("subtitles") }
                 RoundButton(D.drawable.ic_graphic_eq, "Звук", color = glass) { onSheet("sound") }
@@ -310,11 +320,13 @@ private fun PlayerSheet(what: String, f: Film, look: PlayerLook, choice: Choice,
         "sound" -> Sheet("Звук", onClose) {
             if (f.sounds.isEmpty()) Text("Дорожек, которые телефон умеет играть, нет", Modifier.padding(6.dp))
             else Group { f.sounds.forEach { t -> Choose(t.name, null, t.on) { c.sound(t) } } }
+            Text("Сделать громче", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
+            Chips(listOf(0, 6, 10, 15), { it == f.boost }, { if (it == 0) "Как есть" else "+$it дБ" }, side = 0.dp) { c.boost(it) }
         }
         "speed" -> Sheet("Скорость и сон", onClose) {
             Chips(listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), { it == f.speed }, { times(it) }, side = 0.dp) { c.speed(it) }
             Text("Остановить через", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
-            Chips(listOf(0, 15, 30, 45, 60, 90), { it == 0 && f.sleep == 0 || it > 0 && f.sleep == it }, { if (it == 0) "Не надо" else "$it мин" }, side = 0.dp) { c.sleep(it) }
+            Chips(listOf(0) + (if (f.series) listOf(-1) else emptyList()) + listOf(15, 30, 45, 60, 90), { it == f.sleep }, { if (it == 0) "Не надо" else if (it < 0) "До конца серии" else "$it мин" }, side = 0.dp) { c.sleep(it) }
         }
         else -> Sheet("Субтитры", onClose) {
             if (f.sub != null) {

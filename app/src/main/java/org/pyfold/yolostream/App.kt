@@ -32,7 +32,7 @@ fun Details.wanted(): Wanted? {
     // the page of the film has not come yet
     if (request == null || e == null && title.type == "series") return null
     val series = e != null && (e.number > 0) && title.type != "movie"
-    return Wanted(title.type, title.id, video, title.name, title.year?.take(4)?.toIntOrNull() ?: 0, series, if (series) e.season else 0, if (series) e.number else 0)
+    return Wanted(title.type, title.id, video, title.name, title.year?.take(4)?.toIntOrNull() ?: 0, series, if (series) e.season else 0, if (series) e.number else 0, Names.of(title.id))
 }
 
 /** What was asked to be played. */
@@ -42,12 +42,18 @@ class App : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val store by lazy { Store(this, scope) }
     val net by lazy { Net(cacheDir) { store.settings.value.privacy } }
-    val engine by lazy { Engine(File(filesDir, "core"), net, scope) }
+    val engine by lazy { Engine(File(filesDir, "core"), net, scope) { Names.load(assets) } }
     val lampac by lazy { Lampac(net) { store.settings.value } }
+    val loads by lazy { Loads(this) }
     val torrents by lazy { Torrents(cacheDir) { store.settings.value.privacy } }
 
     /** Only in memory: after a restart there is nothing to go on with. */
     @Volatile var play: Play? = null
+
+    /** Descriptions in Russian that have already been asked for. */
+    val about = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    suspend fun about(id: String): String? = about[id] ?: kotlinx.coroutines.withContext(Dispatchers.IO) { Names.about(net, id) }?.also { about[id] = it }
 
     /** Unlocked until the app leaves the screen. */
     @Volatile var unlocked = false
@@ -57,6 +63,7 @@ class App : Application(), SingletonImageLoader.Factory {
         registerActivityLifecycleCallbacks(Guard())
         engine.outside = { store.settings.value.lampac.ready }
         scope.launch { seekOutside() }
+        scope.launch { store.settings.collect { Names.shown = it.home.russian } }
         engine.start(store.settings.value.privacy.syncOnStart)
     }
 

@@ -86,11 +86,43 @@ class LogicTest {
         assertEquals(1, Subs.parse("WEBVTT\n\nNOTE x\n\n00:01.000 --> 00:02.000 line:0\nHi").size)
     }
 
-    @Test
-    fun readsAddresses() {
-        assertEquals("https://a.example/manifest.json", Engine.address("stremio://a.example/manifest.json"))
-        assertEquals("https://a.example/x/manifest.json", Engine.address(" a.example/x/ "))
-        assertEquals("http://192.168.1.2:7000/manifest.json", Engine.address("stremio://192.168.1.2:7000/manifest.json"))
-        assertEquals("http://b.example/manifest.json", Engine.address("http://b.example/manifest.json"))
+    @Test fun keepsOnlyTheCatalogueOfStremio() {
+        assertTrue(Engine.own("https://v3-cinemeta.strem.io/manifest.json"))
+        assertFalse(Engine.own("https://strem.io.evil.example/manifest.json"))
+        assertFalse(Engine.own("https://torrentio.strem.fun/manifest.json"))
+    }
+
+    @Test fun knowsAnime() {
+        fun meta(country: String, genre: String) = json.parseToJsonElement("{\"country\":\"$country\",\"genres\":[\"$genre\"]}") as kotlinx.serialization.json.JsonObject
+        assertTrue(Lampac.anime(meta("Japan, United States", "Animation")))
+        assertFalse(Lampac.anime(meta("Japan", "Drama")))
+        assertFalse(Lampac.anime(meta("United States", "Animation")))
+    }
+
+    @Test fun loadSurvivesTheFile() {
+        val x = Load("tt1:1:2", "tt1", "series", "A", season = 1, episode = 2, state = Load.State.DONE, url = "https://x/a.m3u8", mime = "application/x-mpegURL", keys = listOf(listOf(0, 1, 2)), skips = listOf(Skip(1, 2, true)))
+        val s = kotlinx.serialization.builtins.ListSerializer(Load.serializer())
+        assertEquals(listOf(x), json.decodeFromString(s, json.encodeToString(s, listOf(x))))
+        assertEquals("tt1:1:2", x.source().local)
+        assertEquals(listOf("tt1:1:2"), Load.details(x, listOf(x)).episodes.map { it.id })
+    }
+
+    @Test fun russianVoiceBeatsQuality() {
+        fun source(voice: String, height: Int) = Source(voice, "", "x", Kind.DIRECT, "https://x/$voice", facts = Facts(height, languages = setOf(Lampac.voice("Filmix", voice))))
+        val dub = source("LostFilm", 480)
+        assertEquals(dub, Picker.best(listOf(source("Оригинал", 1080), dub), Choice(), false))
+        assertEquals("uk", Lampac.voice("Ashdi", "Дубляж"))
+        assertEquals("ru", Lampac.voice("Filmix", ""))
+    }
+
+    @Test fun names() {
+        Names.load(java.io.File("src/main/assets/names.bin").readBytes())
+        assertEquals("Интерстеллар", Names.of("tt0816692"))
+        assertEquals("Игра престолов", Names.of("tt0944947"))
+        assertEquals(null, Names.of("kitsu:1"))
+        val found = Names.search("во все тяж")
+        assertEquals("tt0903747", found.first().id)
+        assertEquals("series", found.first().type)
+        assertEquals("tt0816692", Names.search("интерстел").first().id)
     }
 }

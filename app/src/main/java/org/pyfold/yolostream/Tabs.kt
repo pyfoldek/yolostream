@@ -53,7 +53,7 @@ fun HomeScreen(
                 RoundButton(D.drawable.ic_settings, "Настройки", onClick = onSettings)
             }
         }
-        if (look.hero && heroes.isNotEmpty()) item(key = "hero", contentType = "hero") { Heroes(heroes, onTitle) }
+        if (look.hero && heroes.isNotEmpty()) item(key = "hero", contentType = "hero") { Column { Heroes(heroes, onTitle) } }
         if (going.isNotEmpty()) {
             item(key = "going", contentType = "going") {
                 Column(verticalArrangement = Arrangement.spacedBy(form.space(8))) {
@@ -66,7 +66,7 @@ fun HomeScreen(
         }
         item(key = "wheel", contentType = "wheel") { WheelCard(Modifier.padding(horizontal = 10.dp), onWheel) }
         if (shown.isEmpty()) {
-            item(key = "empty") { Empty(D.drawable.ic_theaters, "Полок пока нет", "Каталоги приносят дополнения. Если интернет есть, а полок нет, проверь DNS и прокси в настройках.", Modifier.padding(horizontal = 10.dp)) }
+            item(key = "empty") { Empty(D.drawable.ic_theaters, "Полок пока нет", "Каталог ещё не загрузился. Если интернет есть, а полок нет, проверь DNS и прокси в настройках.", Modifier.padding(horizontal = 10.dp)) }
         }
         items(shown, key = { it.key }, contentType = { "shelf" }) { s ->
             Column(verticalArrangement = Arrangement.spacedBy(form.space(8))) {
@@ -75,7 +75,7 @@ fun HomeScreen(
                     if (s.loading) items(5) { Box(Modifier.width(look.poster.dp).aspectRatio(2f / 3f).clip(form.shape(22)).background(MaterialTheme.colorScheme.surfaceContainer)) }
                     items(s.titles.size.coerceAtMost(30), key = { s.titles[it].id }, contentType = { "poster" }) { i ->
                         val t = s.titles[i]
-                        Poster(t, Modifier.width((look.poster * (t.ratio / (2f / 3f)).coerceAtMost(1.8f)).dp), look.names, { onHold(t) }) { onTitle(t) }
+                        Poster(t, Modifier.width((look.poster * (t.ratio / (2f / 3f)).coerceAtMost(1.8f)).dp), look.names, { onHold(t) }, if (i < 10 && s.key.endsWith("|top")) i + 1 else 0) { onTitle(t) }
                     }
                 }
             }
@@ -111,16 +111,29 @@ private fun Heroes(titles: List<Title>, onTitle: (Title) -> Unit) {
             Modifier.springy(source, 0.98f).fillMaxWidth().aspectRatio(1.28f).clip(LocalForm.current.shape(34)).clickable(source, null, role = Role.Button) { onTitle(t) }
                 .semantics(mergeDescendants = true) {},
         ) {
-            Picture(t.back, null, Modifier.fillMaxSize())
+            // the picture lags a little behind its frame
+            Picture(t.back, null, Modifier.fillMaxSize().graphicsLayer {
+                val off = (pager.currentPage - i) + pager.currentPageOffsetFraction
+                translationX = off * size.width * 0.18f
+                scaleX = 1.12f
+                scaleY = 1.12f
+            })
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.88f))))
             Column(Modifier.align(Alignment.BottomStart).padding(20.dp), Arrangement.spacedBy(10.dp)) {
-                Text(t.name, color = Color.White, style = MaterialTheme.typography.headlineLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(t.label, color = Color.White, style = MaterialTheme.typography.headlineLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     t.rating?.let { Mark("★ $it", color = MaterialTheme.colorScheme.primary, ink = MaterialTheme.colorScheme.onPrimary) }
                     t.year?.let { Mark(it, color = Color.White.copy(alpha = 0.2f), ink = Color.White) }
                     t.genres.firstOrNull()?.let { Mark(genreName(it), color = Color.White.copy(alpha = 0.2f), ink = Color.White) }
                 }
             }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).clearAndSetSemantics {}, Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        repeat(titles.size) { i ->
+            val on = i == pager.currentPage
+            val width by animateDpAsState(if (on) 26.dp else 8.dp, Motion.move(), label = "dot")
+            Box(Modifier.size(width.coerceAtLeast(1.dp), 8.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest))
         }
     }
 }
@@ -130,17 +143,17 @@ private fun Heroes(titles: List<Title>, onTitle: (Title) -> Unit) {
 private fun Going(t: Title, onLong: () -> Unit, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val c = MaterialTheme.colorScheme
-    Row(
-        Modifier.springy(source).width(286.dp).height(118.dp).clip(LocalForm.current.shape(28)).background(c.surfaceContainer)
+    Box(
+        Modifier.springy(source).width(272.dp).aspectRatio(16f / 10f).clip(LocalForm.current.shape(28)).background(c.surfaceContainer)
             .combinedClickable(source, null, role = Role.Button, onClickLabel = "Продолжить", onLongClick = onLong, onClick = onClick),
     ) {
-        Picture(t.poster, null, Modifier.fillMaxHeight().width(82.dp))
-        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 14.dp), Arrangement.SpaceBetween) {
-            Column {
-                Text(t.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val ep = t.videoId?.split(':')?.takeIf { it.size >= 3 }?.let { "${it[it.size - 2]}×${it.last()}" }
-                Text(listOfNotNull(ep, "${(t.progress * 100).toInt()}%").joinToString(" · "), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            }
+        Picture(t.back ?: Names.back(t.id) ?: t.poster, null, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.2f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f))))
+        Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(44.dp).clip(CircleShape).background(c.primary), Alignment.Center) { Glyph(D.drawable.ic_play_arrow, tint = c.onPrimary, size = 28.dp) }
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp), Arrangement.spacedBy(4.dp)) {
+            Text(t.label, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val ep = t.videoId?.split(':')?.takeIf { it.size >= 3 }?.let { "${it[it.size - 2]}×${it.last()}" }
+            Text(listOfNotNull(ep, "${(t.progress * 100).toInt()}%").joinToString(" · "), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
             Bar(t.progress)
         }
     }
@@ -188,9 +201,9 @@ fun WheelScreen(pool: List<Title>, onBack: () -> Unit, onTitle: (Title) -> Unit,
             } else {
                 AnimatedContent(pick, transitionSpec = { (fadeIn(Motion.fade()) + scaleIn(Motion.move(), 0.9f)) togetherWith (fadeOut(Motion.fade()) + scaleOut(Motion.fade(), 0.95f)) }, label = "pick") { t ->
                     Tile(Modifier.fillMaxWidth(), shape = LocalForm.current.shape(34), padding = PaddingValues(0.dp), onClick = { onTitle(t) }) {
-                        Picture(t.back ?: t.poster, t.name, Modifier.fillMaxWidth().aspectRatio(1.4f))
+                        Picture(t.back ?: t.poster, t.label, Modifier.fillMaxWidth().aspectRatio(1.4f))
                         Column(Modifier.padding(20.dp), Arrangement.spacedBy(10.dp)) {
-                            Text(t.name, style = MaterialTheme.typography.headlineSmall)
+                            Text(t.label, style = MaterialTheme.typography.headlineSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 t.rating?.let { Mark("★ $it") }
                                 t.year?.let { Mark(it) }
@@ -283,99 +296,5 @@ fun MineScreen(l: Library, look: HomeLook, onAsk: (String?, com.stremio.core.mod
         }
         if (l.titles.isEmpty()) item("empty", wide) { Empty(D.drawable.ic_bookmark, "Здесь пусто", "Нажми закладку на странице фильма, и он останется здесь. Без аккаунта список хранится только на телефоне.") }
         items(l.titles, key = { it.id }, contentType = { "poster" }) { t -> Poster(t, names = look.names, onLong = { onHold(t) }) { onTitle(t) } }
-    }
-}
-
-private val gives = mapOf("catalog" to "каталоги", "meta" to "описания", "stream" to "видео", "subtitles" to "субтитры", "addon_catalog" to "список дополнений")
-
-@Composable
-fun AddonsScreen(installed: List<Addon>, community: List<Addon>, onTab: (Boolean) -> Unit, onOffer: (String) -> Unit, onSetup: (Addon) -> Unit, onRemove: (Addon) -> Unit, begin: Boolean = false, lampac: String = "Встроенный источник, нужен адрес сервера", onLampac: () -> Unit = {}) {
-    var all by rememberSaveable { mutableStateOf(begin) }
-    var text by rememberSaveable { mutableStateOf("") }
-    var ask by remember { mutableStateOf<Addon?>(null) }
-    val link = text.contains("://") || text.contains("manifest.json")
-    val list = (if (all) community else installed).filter { text.isBlank() || link || it.name.contains(text, true) || it.text.contains(text, true) }
-    Page("Дополнения") {
-        item(key = "field") {
-            Field(text, "Найти или вставить ссылку", icon = if (link) D.drawable.ic_link else D.drawable.ic_search, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)) { text = it }
-        }
-        if (link) item(key = "add") { BigButton("Открыть ссылку", Modifier.fillMaxWidth(), D.drawable.ic_add) { onOffer(text); text = "" } }
-        item(key = "tabs") { Chips(listOf(false, true), { it == all }, { if (it) "От сообщества" else "Установленные" }, side = 0.dp) { all = it; onTab(it) } }
-        if (!all && !link && text.isBlank()) item(key = "lampac") { Group { Line("Lampac NextGen", text = lampac, icon = D.drawable.ic_live_tv, onClick = onLampac) } }
-        items(list, key = { it.url }) { a -> AddonCard(a, { onOffer(a.url) }, { onSetup(a) }) { ask = a } }
-        item(key = "note") {
-            Text(
-                "Дополнение видит, что ты ищешь и открываешь, и твой IP. YoloStream не проверяет, что именно оно отдаёт.",
-                Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-    ask?.let { a ->
-        Sheet("Удалить ${a.name}?", { ask = null }) {
-            Text("Каталоги и видео из него пропадут. Библиотека останется.", Modifier.padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("Отмена", Modifier.weight(1f), quiet = true) { ask = null }
-                BigButton("Удалить", Modifier.weight(1f)) { onRemove(a); ask = null }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddonCard(a: Addon, onAdd: () -> Unit, onSetup: () -> Unit, onRemove: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Tile(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Picture(a.logo, a.name.take(1), Modifier.size(56.dp).clip(LocalForm.current.shape(18)), ContentScale.Fit)
-            Column(Modifier.weight(1f)) {
-                Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(a.host, color = if (a.open) c.error else c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (a.setup) RoundButton(D.drawable.ic_tune, "Настроить ${a.name}", onClick = onSetup)
-            when {
-                !a.installed -> RoundButton(D.drawable.ic_add, "Установить ${a.name}", color = c.primaryContainer, onClick = onAdd)
-                !a.locked -> RoundButton(D.drawable.ic_delete, "Удалить ${a.name}", onClick = onRemove)
-            }
-        }
-        if (a.text.isNotEmpty()) Text(a.text, Modifier.padding(top = 10.dp), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        AddonMarks(a, Modifier.padding(top = 10.dp))
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AddonMarks(a: Addon, modifier: Modifier = Modifier) {
-    val c = MaterialTheme.colorScheme
-    FlowRow(modifier, Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
-        a.gives.forEach { Mark(gives[it] ?: it) }
-        if (a.p2p) Mark("торренты", color = c.tertiaryContainer, ink = c.onTertiaryContainer)
-        if (a.open) Mark("без шифрования", color = c.errorContainer, ink = c.onErrorContainer)
-        if (a.adult) Mark("18+", color = c.errorContainer, ink = c.onErrorContainer)
-    }
-}
-
-@Composable
-fun ColumnScope.OfferBody(o: Engine.Offer, onInstall: (Addon) -> Unit, onSetup: (Addon) -> Unit, onClose: () -> Unit) {
-    val a = o.addon
-    val c = MaterialTheme.colorScheme
-    when {
-        o.error != null -> Text("Дополнение не ответило: ${o.error}", Modifier.padding(horizontal = 6.dp), color = c.error)
-        a == null -> Text("Спрашиваю ${o.url.substringAfter("://").substringBefore('/')}…", Modifier.padding(horizontal = 6.dp), color = c.onSurfaceVariant)
-        else -> {
-            Tile(Modifier.fillMaxWidth(), c.surfaceContainerHigh) {
-                Text(a.name, style = MaterialTheme.typography.titleLarge)
-                Text("${a.host} · ${a.version}", color = if (a.open) c.error else c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                if (a.text.isNotEmpty()) Text(a.text, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 8, overflow = TextOverflow.Ellipsis)
-                AddonMarks(a, Modifier.padding(top = 12.dp))
-            }
-            Text("Его владелец увидит твой IP и то, что ты открываешь.", Modifier.padding(horizontal = 6.dp), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BigButton("Отмена", Modifier.weight(1f), quiet = true, onClick = onClose)
-        if (a != null) {
-            if (a.setupFirst) BigButton("Настроить", Modifier.weight(1f)) { onSetup(a) }
-            else BigButton(if (a.installed) "Уже есть" else "Установить", Modifier.weight(1f), enabled = !a.installed) { onInstall(a) }
-        }
     }
 }

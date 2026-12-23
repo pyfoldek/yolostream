@@ -25,7 +25,16 @@ data class Settings(
     val choice: Choice = Choice(),
     val player: PlayerLook = PlayerLook(),
     val lampac: LampacLook = LampacLook(),
+    /** Downloads wait for a network that costs nothing. */
+    val wifiLoads: Boolean = false,
+    /** The release each series was last watched in, so that the voices stay the same. */
+    val voices: Map<String, String> = emptyMap(),
+    /** Where the opening of a season begins and ends, learned from the user. */
+    val intros: Map<String, List<Long>> = emptyMap(),
 )
+
+/** Puts the newest last and forgets the oldest. */
+fun <T> Map<String, T>.keep(key: String, value: T, most: Int = 300): Map<String, T> = (this - key + (key to value)).let { m -> if (m.size > most) m.entries.drop(m.size - most).associate { it.toPair() } else m }
 
 @Serializable
 data class Look(
@@ -35,12 +44,17 @@ data class Look(
     val amoled: Boolean = false,
     val corners: Float = 1f,
     val density: Float = 0.9f,
+    /** The page of a film takes the colour of its picture. */
+    val tint: Boolean = true,
 )
 
 @Serializable
 data class HomeLook(
     val poster: Int = 128,
-    val names: Boolean = false,
+    val names: Boolean = true,
+    /** Russian names and descriptions where they are known. */
+    val russian: Boolean = true,
+    val about: Boolean = true,
     val hero: Boolean = true,
     val start: String = "HOME",
     /** Shelves the user has put in an order of their own, by key. */
@@ -90,6 +104,14 @@ data class PlayerLook(
     val subtitlesOn: Boolean = false,
     val subtitleSize: Int = 22,
     val subtitleBack: Boolean = true,
+    /** Russian subtitles when there is no Russian voice. */
+    val rescue: Boolean = true,
+    /** Jump over advertising that the source has marked. */
+    val ads: Boolean = true,
+    /** Jump over a known opening without a touch. */
+    val intro: Boolean = false,
+    /** How much louder than the film itself, in decibels. */
+    val boost: Int = 0,
 )
 
 /** Settings in one small file. */

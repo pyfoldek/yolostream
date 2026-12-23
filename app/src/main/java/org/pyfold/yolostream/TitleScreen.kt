@@ -35,8 +35,10 @@ import org.pyfold.yolostream.design.R as D
 @Composable
 fun TitleScreen(
     d: Details, searching: String?, onBack: () -> Unit, onPlay: (Episode?) -> Unit, onSources: (Episode?) -> Unit, onSave: (Boolean) -> Unit,
-    onWatched: (Boolean) -> Unit, onEpisodeWatched: (Episode) -> Unit, onSeasonWatched: (Int, Boolean) -> Unit, onTrailer: () -> Unit, onShare: () -> Unit,
+    onWatched: (Boolean) -> Unit, onEpisodeWatched: (Episode) -> Unit, onSeasonWatched: (Int, Boolean) -> Unit, onTrailer: () -> Unit, onShare: () -> Unit, about: String? = null,
+    loads: Map<String, Load> = emptyMap(), onLoad: (Episode?) -> Unit = {},
 ) {
+    val list = rememberLazyListState()
     val c = MaterialTheme.colorScheme
     val form = LocalForm.current
     val t = d.title
@@ -48,13 +50,16 @@ fun TitleScreen(
     val episodes = remember(d.episodes, season) { d.episodes.filter { it.season == season }.sortedBy { it.number } }
     var whole by rememberSaveable(t.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = e.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(form.space(10))) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = e.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(form.space(10))) {
             item(key = "top", contentType = "top") {
-                Box(Modifier.fillMaxWidth().height(400.dp)) {
-                    Picture(t.back ?: t.poster, null, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxWidth().height(440.dp).clipToBounds()) {
+                    Picture(t.back ?: t.poster, null, Modifier.fillMaxSize().graphicsLayer { if (list.firstVisibleItemIndex == 0) translationY = list.firstVisibleItemScrollOffset * 0.45f })
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.55f to c.background.copy(alpha = 0.35f), 1f to c.background)))
                     Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp)) {
-                        Text(t.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Column {
+                            Text(t.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            if (t.label != t.name) Text(t.name, color = c.onSurfaceVariant, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         Facts(t)
                     }
                 }
@@ -71,14 +76,25 @@ fun TitleScreen(
                         Act(if (t.saved) D.drawable.ic_bookmark_added else D.drawable.ic_bookmark_add, "Моё", t.saved) { onSave(!t.saved) }
                         Act(D.drawable.ic_done_all, if (t.watched) "Готово" else "Отметить", t.watched) { onWatched(!t.watched) }
                         Act(D.drawable.ic_sort, "Источники", false) { onSources(current) }
+                        val x = loads[current?.id ?: t.id]
+                        Act(
+                            if (x?.done == true) D.drawable.ic_check else D.drawable.ic_download,
+                            when {
+                                x == null || x.state == Load.State.ERROR -> "Скачать"
+                                x.done -> "Скачано"
+                                x.state == Load.State.GOING -> "${(x.part * 100).toInt()}%"
+                                else -> "В очереди"
+                            }, x?.done == true,
+                        ) { onLoad(current) }
                         if (d.trailer != null) Act(D.drawable.ic_movie, "Трейлер", false, onTrailer)
                     }
                 }
             }
-            if (t.text != null) {
+            val words = about ?: t.text
+            if (words != null) {
                 item(key = "text", contentType = "text") {
                     Tile(Modifier.padding(horizontal = 10.dp).fillMaxWidth().animateContentSize(Motion.move()), onClick = { whole = !whole }) {
-                        Text(t.text, style = MaterialTheme.typography.bodyLarge, maxLines = if (whole) 40 else 4, overflow = TextOverflow.Ellipsis)
+                        Text(words, style = MaterialTheme.typography.bodyLarge, maxLines = if (whole) 40 else 4, overflow = TextOverflow.Ellipsis)
                         if (d.directors.isNotEmpty()) People("Режиссёр", d.directors)
                         if (d.cast.isNotEmpty()) People("В ролях", d.cast)
                     }
@@ -100,7 +116,7 @@ fun TitleScreen(
                     }
                 }
             }
-            items(episodes, key = { it.id }, contentType = { "episode" }) { x -> EpisodeCard(x, x.id == current?.id, { onPlay(x) }) { onEpisodeWatched(x) } }
+            items(episodes, key = { it.id }, contentType = { "episode" }) { x -> EpisodeCard(x, x.id == current?.id, loads[x.id], { onLoad(x) }, { onPlay(x) }) { onEpisodeWatched(x) } }
         }
         Row(Modifier.fillMaxWidth().padding(top = e.calculateTopPadding(), start = 10.dp, end = 10.dp), Arrangement.SpaceBetween) {
             RoundButton(D.drawable.ic_arrow_back, "Назад", onClick = onBack)
@@ -154,7 +170,7 @@ private fun Modifier.toggleableOrClick(source: MutableInteractionSource, on: Boo
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeCard(x: Episode, current: Boolean, onClick: () -> Unit, onMark: () -> Unit) {
+private fun EpisodeCard(x: Episode, current: Boolean, load: Load?, onLoad: () -> Unit, onClick: () -> Unit, onMark: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     Row(
@@ -171,11 +187,16 @@ private fun EpisodeCard(x: Episode, current: Boolean, onClick: () -> Unit, onMar
             Text(if (x.number > 0) "${x.number}. ${x.name}" else x.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (x.soon) "Выйдет ${x.date.orEmpty()}" else x.date.orEmpty(), color = if (x.soon) c.tertiary else c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
+        if (!x.soon) when {
+            load?.done == true -> Glyph(D.drawable.ic_check, Modifier.padding(horizontal = 14.dp), c.primary)
+            load == null || load.state == Load.State.ERROR -> RoundButton(D.drawable.ic_download, "Скачать серию ${x.number}", color = Color.Transparent, onClick = onLoad)
+            else -> Text(if (load.state == Load.State.GOING) "${(load.part * 100).toInt()}%" else "…", Modifier.width(52.dp), color = c.primary, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        }
     }
 }
 
 @Composable
-fun ColumnScope.SourcesBody(all: List<Source>, waiting: Int, choice: Choice, torrents: Boolean, now: Source? = null, onAddons: (() -> Unit)? = null, onSource: (Source) -> Unit) {
+fun ColumnScope.SourcesBody(all: List<Source>, waiting: Int, choice: Choice, torrents: Boolean, now: Source? = null, onLampac: (() -> Unit)? = null, onSource: (Source) -> Unit) {
     var height by rememberSaveable { mutableIntStateOf(0) }
     val sorted = remember(all, choice, torrents) { Picker.sorted(all, choice, torrents) }
     val heights = remember(all) { all.map { it.facts.height }.filter { it > 0 }.distinct().sortedDescending() }
@@ -183,7 +204,8 @@ fun ColumnScope.SourcesBody(all: List<Source>, waiting: Int, choice: Choice, tor
     if (heights.size > 1) Chips(listOf(0) + heights, { it == height }, { if (it == 0) "Все" else if (it == 2160) "4K" else "${it}p" }, side = 0.dp) { height = it }
     if (waiting > 0) Text("Жду ответа ещё от $waiting", Modifier.padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (all.isEmpty() && waiting == 0) {
-        Empty(D.drawable.ic_extension, "Источников нет", "Видео дают дополнения. Поставь то, которым пользуешься: встроенные приносят только каталог и субтитры.", button = if (onAddons != null) "К дополнениям" else null) { onAddons?.invoke() }
+        if (onLampac != null) Empty(D.drawable.ic_live_tv, "Lampac не подключён", "Видео приходит с сервера Lampac. Вставь его ссылку, и источники появятся.", button = "Подключить", onClick = onLampac)
+        else Empty(D.drawable.ic_live_tv, "Источников нет", "Сервер ничего не нашёл. Новинки появляются не сразу, а иногда источник просто молчит: попробуй позже.")
     }
     sorted.filter { height == 0 || it.facts.height == height }.take(60).forEach { s -> SourceCard(s, s == best, s == now) { onSource(s) } }
 }

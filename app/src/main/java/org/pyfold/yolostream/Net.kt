@@ -115,7 +115,7 @@ class Net(cacheDir: File, private val settings: () -> Privacy) : Fetcher {
         it.body.bytes()
     }
 
-    fun text(url: String): String = read(Request.Builder().url(url).build()).decode()
+    fun text(url: String, agent: String? = null): String = read(Request.Builder().url(url).apply { if (agent != null) header("User-Agent", agent) }.build()).decode()
 
     class Resolver(val name: String, val url: String, val hosts: List<String>)
 

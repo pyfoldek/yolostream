@@ -44,7 +44,7 @@ enum class Tab(val title: String, val icon: Int) {
     HOME("Главная", D.drawable.ic_home),
     FIND("Поиск", D.drawable.ic_explore),
     MINE("Моё", D.drawable.ic_video_library),
-    ADDONS("Дополнения", D.drawable.ic_extension),
+    LOADS("Загрузки", D.drawable.ic_download),
 }
 
 /** The floating bar: the tab in use opens up to show its name. */
@@ -152,15 +152,20 @@ fun Mark(text: String, modifier: Modifier = Modifier, color: Color = MaterialThe
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Poster(t: Title, modifier: Modifier = Modifier, names: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun Poster(t: Title, modifier: Modifier = Modifier, names: Boolean = false, onLong: (() -> Unit)? = null, rank: Int = 0, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val c = MaterialTheme.colorScheme
+    val label = t.label
     Column(
         modifier.springy(source).combinedClickable(source, null, role = Role.Button, onLongClick = onLong, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = t.name + if (t.watched) ", просмотрено" else "" },
+            .semantics(mergeDescendants = true) { contentDescription = label + if (t.watched) ", просмотрено" else "" },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(t.ratio).clip(LocalForm.current.shape(22))) {
-            Picture(t.poster, t.name, Modifier.fillMaxSize())
+            Picture(t.poster, label, Modifier.fillMaxSize())
+            if (rank > 0) {
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
+                Text("$rank", Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 2.dp).clearAndSetSemantics {}, color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontSize = 54.sp, lineHeight = 58.sp, fontWeight = FontWeight.Black))
+            }
             if (t.watched) {
                 Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(26.dp).clip(CircleShape).background(c.primary), Alignment.Center) { Glyph(D.drawable.ic_check, tint = c.onPrimary, size = 18.dp) }
             } else if (t.fresh > 0) {
@@ -169,7 +174,7 @@ fun Poster(t: Title, modifier: Modifier = Modifier, names: Boolean = false, onLo
             if (t.progress > 0.01f && !t.watched) Bar(t.progress, Modifier.align(Alignment.BottomCenter).padding(8.dp))
         }
         if (names) {
-            Text(t.name, Modifier.padding(start = 6.dp, end = 4.dp, top = 6.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, Modifier.padding(start = 6.dp, end = 4.dp, top = 6.dp).clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

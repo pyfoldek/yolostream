@@ -29,6 +29,8 @@ import java.io.IOException
 data class Wanted(
     val type: String, val id: String, val video: String, val name: String, val year: Int = 0,
     val series: Boolean = false, val season: Int = 0, val episode: Int = 0,
+    /** The Russian name, when it is known. */
+    val ru: String? = null,
 )
 
 /** A link of Lampac that is asked for only when it is played: some of them live for minutes. */
@@ -137,12 +139,18 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
         val serial = if (w.series) "1" else "0"
         val imdb = w.id.takeIf { it.startsWith("tt") }
         val out = linkedMapOf(
-            "id" to w.id, "title" to w.name, "original_title" to w.name, "serial" to serial, "year" to "${w.year}", "source" to "tmdb",
+            "id" to w.id, "title" to (w.ru ?: w.name), "original_title" to w.name, "serial" to serial, "year" to "${w.year}", "source" to "tmdb",
         )
         if (imdb != null) {
             out["imdb_id"] = imdb
             // the catalogue has already been asked about this film, so the answer comes from the cache
-            val tmdb = quiet { (ask("https://v3-cinemeta.strem.io/meta/${w.type}/$imdb.json".toHttpUrlOrNull()!!) as? JsonObject)?.get("meta").obj()?.str("moviedb_id") }
+            val meta = quiet { ask("https://v3-cinemeta.strem.io/meta/${w.type}/$imdb.json".toHttpUrlOrNull()!!).obj()?.get("meta").obj() }
+            val tmdb = meta?.str("moviedb_id")
+            if (meta != null && anime(meta)) {
+                // the server asks its anime sources only when it is told so
+                out["anime"] = "1"
+                out["original_language"] = "ja"
+            }
             if (tmdb != null) {
                 out["id"] = tmdb
                 out["tmdb_id"] = tmdb
@@ -154,6 +162,7 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
             out["tmdb_id"] = out["id"]!!
         } else if (listOf("kitsu:", "mal:", "anilist:", "anidb:").any(w.id::startsWith)) {
             out["anime"] = "1"
+            out["original_language"] = "ja"
         }
         return out
     }
@@ -181,20 +190,18 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
     private fun source(s: Server, l: Link, w: Wanted, name: String): Source {
         val group = "lampac|$name|${l.voice}"
         val facts = Picker.read("${l.quality} ${l.voice}").let { f ->
-            val native = f.languages.isEmpty() && l.voice.any { it in 'а'..'я' } && !l.voice.contains("оригинал", true)
-            if (native) f.copy(languages = setOf("ru")) else f
+            if (f.languages.isEmpty()) f.copy(languages = setOf(voice(name, l.voice))) else f
         }
         val url = s.fix(l.url)?.toString() ?: l.url
         return Source(
             name, l.voice.ifEmpty { w.name }, "Lampac · $name", Kind.DIRECT, if (l.later) null else url, headers = l.headers, group = group, facts = facts,
-            stream = blank, request = ResourceRequest.newBuilder().setBase("$NOWHERE/manifest.json")
-                .setPath(ResourcePath.newBuilder().setResource("stream").setType(w.type).setId(w.video)).build(),
-            subs = l.subs, later = if (l.later) Later(url, w.season, w.episode, w.series) else null,
+            stream = blank, request = request(w.type, w.video),
+            subs = l.subs, skips = l.skips, later = if (l.later) Later(url, w.season, w.episode, w.series) else null,
         )
     }
 
     /** The real link of a source, for the player. */
-    suspend fun resolve(source: Source): Source {
+    suspend fun resolve(source: Source, lines: Int = settings().choice.quality): Source {
         val later = source.later ?: return source
         val s = server()
         val w = Wanted("", "", "", "", series = later.series, season = later.season, episode = later.episode)
@@ -214,10 +221,9 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
                 is Step.Links -> step.links.filter { !it.voiced }
                 Step.Nothing -> emptyList()
             }
-            val wanted = settings().choice.quality
             fun Link.height() = Picker.read(quality).height
-            val best = links.filter { it.height() <= wanted }.maxByOrNull { it.height() } ?: links.minByOrNull { it.height() } ?: throw IOException("Серии в этой озвучке нет")
-            if (!best.later) return source.copy(url = s.fix(best.url)?.toString() ?: best.url, headers = best.headers, subs = best.subs.ifEmpty { source.subs })
+            val best = links.filter { it.height() <= lines }.maxByOrNull { it.height() } ?: links.minByOrNull { it.height() } ?: throw IOException("Серии в этой озвучке нет")
+            if (!best.later) return source.copy(url = s.fix(best.url)?.toString() ?: best.url, headers = best.headers, subs = best.subs.ifEmpty { source.subs }, skips = best.skips.ifEmpty { source.skips })
             url = s.fix(best.url) ?: throw IOException("Источник не открылся")
         }
         throw IOException("Источник не открылся")
@@ -243,6 +249,7 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
     data class Link(
         val url: String, val voice: String = "", val quality: String = "", val later: Boolean = false,
         val headers: Map<String, String> = emptyMap(), val subs: List<Sub> = emptyList(), val voiced: Boolean = false,
+        val skips: List<Skip> = emptyList(),
     )
 
     sealed interface Step {
@@ -254,11 +261,14 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
     companion object {
         /** The core keeps the history by its own request, and has no need of the real link. */
         const val NOWHERE = "https://lampac.invalid"
-        private val blank: Stream by lazy {
+        internal val blank: Stream by lazy {
             Stream.newBuilder().setUrl(Stream.Url.newBuilder().setUrl("$NOWHERE/film")).setName("Lampac")
                 .setBehaviorHints(StreamBehaviorHints.newBuilder().setNotWebReady(true))
                 .setDeepLinks(StreamDeepLinks.newBuilder().setPlayer("").setExternalPlayer(StreamDeepLinks.ExternalPlayerLink.getDefaultInstance())).build()
         }
+
+        fun request(type: String, video: String): ResourceRequest = ResourceRequest.newBuilder().setBase("$NOWHERE/manifest.json")
+            .setPath(ResourcePath.newBuilder().setResource("stream").setType(type).setId(video)).build()
 
         private fun JsonElement?.obj() = this as? JsonObject
         private fun JsonElement?.list(): List<JsonObject> = (this as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
@@ -280,6 +290,18 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
             return u.newBuilder().encodedPath("$path/").query(null).fragment(null).build().toString().trimEnd('/') to token.removeSuffix(".js")
         }
 
+        fun anime(meta: JsonObject): Boolean = meta.str("country").orEmpty().contains("Japan") &&
+            (meta["genres"] ?: meta["genre"] as? JsonElement).let { it as? JsonArray }.orEmpty().any { (it as? JsonPrimitive)?.contentOrNull == "Animation" }
+
+        private val ukrainian = Regex("ashdi|eneyida|uakino|kinoukr|uaflix|bamboo|animeon|mikai|uafilm|ua$", RegexOption.IGNORE_CASE)
+
+        /** The sources of Lampac are Russian unless they say otherwise. */
+        fun voice(source: String, voice: String): String = when {
+            Regex("оригинал|original|субтитр", RegexOption.IGNORE_CASE).containsMatchIn(voice) -> "en"
+            ukrainian.containsMatchIn(source.trim()) -> "uk"
+            else -> "ru"
+        }
+
         private fun plain(s: String) = s.lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
 
         fun read(page: JsonObject, w: Wanted): Step {
@@ -290,7 +312,7 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
                 "similar" -> data.firstOrNull { x ->
                     val names = x.str("title").orEmpty().split('/', '|').map(::plain)
                     val year = x.int("year")
-                    plain(w.name) in names && (year == 0 || w.year == 0 || kotlin.math.abs(year - w.year) <= 1)
+                    (plain(w.name) in names || w.ru != null && plain(w.ru) in names) && (year == 0 || w.year == 0 || kotlin.math.abs(year - w.year) <= 1)
                 }?.str("url")?.let(Step::Go) ?: Step.Nothing
                 "episode" -> {
                     val voices = page["voice"].list()
@@ -311,12 +333,16 @@ class Lampac(private val net: Net, private val settings: () -> Settings) {
             val url = x.str("url")?.substringBefore(" or ") ?: return emptyList()
             val quality = x.str("maxquality").orEmpty()
             val voice = (x.str("voice_name") ?: x.str("translate") ?: x.str("details") ?: "").replace(Regex("<[^>]*>"), " ").trim()
-            if (x.str("method") == "call") return listOf(Link(url, voice, quality, later = true))
+            if (x.str("method") == "call") return listOf(Link(url, voice, quality, later = true, skips = skips(x)))
             val headers = x["headers"].obj()?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }?.toMap().orEmpty()
             val subs = x["subtitles"].list().mapNotNull { s -> s.str("url")?.let { Sub(it, it, language(s.str("label").orEmpty())) } }
             val each = x["quality"].obj()?.mapNotNull { (q, v) -> (v as? JsonPrimitive)?.contentOrNull?.substringBefore(" or ")?.takeIf { it.isNotBlank() }?.let { q to it } }.orEmpty()
-            return (if (each.isEmpty()) listOf(quality to url) else each).distinctBy { it.second }.map { (q, link) -> Link(link, voice, q, headers = headers, subs = subs) }
+            return (if (each.isEmpty()) listOf(quality to url) else each).distinctBy { it.second }.map { (q, link) -> Link(link, voice, q, headers = headers, subs = subs, skips = skips(x)) }
         }
+
+        private fun skips(x: JsonObject): List<Skip> = x["segments"].obj()?.flatMap { (what, list) ->
+            list.list().map { Skip(it.int("start") * 1000L, it.int("end") * 1000L, what == "ad") }.filter { it.to > it.from }
+        }.orEmpty()
 
         private fun language(label: String): String = Picker.read(label).languages.firstOrNull() ?: label.ifBlank { "?" }
     }

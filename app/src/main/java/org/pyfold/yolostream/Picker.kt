@@ -90,23 +90,28 @@ object Picker {
             else -> 380 - (f.height - c.quality) / 10
         }
         if (c.language.isNotEmpty()) {
-            if (c.language in f.languages) n += 320 else if (f.languages.isNotEmpty()) n -= 120
+            // the voice is worth more than any quality
+            if (c.language in f.languages) n += 1000 else if (f.languages.isNotEmpty()) n -= 600
         }
         if (group != null && s.group == group) n += 500
         if (s.kind == Kind.DIRECT) n += 160
         if (s.kind == Kind.TORRENT) n += when {
             f.seeds < 0 -> 0
-            f.seeds == 0 -> -500
+            f.seeds == 0 -> -1500
             f.seeds < 5 -> -100
             else -> minOf(f.seeds, 100)
         }
-        if (f.camera) n -= 700
+        if (f.camera) n -= 1200
         if (f.hdr == "Dolby Vision") n -= 60
         return n
     }
 
     fun best(all: List<Source>, c: Choice, torrents: Boolean, group: String? = null): Source? =
         all.mapNotNull { s -> score(s, c, torrents, group)?.let { s to it } }.maxByOrNull { it.second }?.first
+
+    /** So good that nothing better is worth waiting for. */
+    fun perfect(s: Source, c: Choice, group: String?): Boolean =
+        s.kind == Kind.DIRECT && !s.facts.camera && if (group != null) s.group == group else s.facts.height == c.quality && (c.language.isEmpty() || c.language in s.facts.languages)
 
     fun sorted(all: List<Source>, c: Choice, torrents: Boolean): List<Source> = all.sortedByDescending { score(it, c, torrents) ?: -10_000 }
 

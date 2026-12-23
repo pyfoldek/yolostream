@@ -2,10 +2,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <queries>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
     </queries>
-    <!-- addons in the home network speak plain http; "Только HTTPS" closes the rest -->
+    <!-- a Lampac in the home network speaks plain http; "Только HTTPS" closes the rest -->
     <application
         android:name=".App"
         android:allowBackup="false"
@@ -18,12 +22,6 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="33">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="stremio" />
-            </intent-filter>
         </activity>
         <activity
             android:name=".PlayerActivity"
@@ -32,6 +30,7 @@
             android:screenOrientation="userLandscape"
             android:supportsPictureInPicture="true"
             android:theme="@style/App.Player" />
+        <service android:name=".LoadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity-alias android:name=".IconViolet" android:enabled="true" android:exported="true" android:icon="@mipmap/icon_violet" android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -80,7 +80,14 @@ data class Source(
     val subs: List<Sub> = emptyList(),
     /** Set when the link itself is still to be asked for. */
     val later: Later? = null,
+    val skips: List<Skip> = emptyList(),
+    /** The name of the download when the film is on the phone. */
+    val local: String? = null,
 )
+
+/** A part of the film not worth watching, in milliseconds. */
+@kotlinx.serialization.Serializable
+data class Skip(val from: Long, val to: Long, val ad: Boolean)
 
 @Immutable
 data class Pill(val name: String, val on: Boolean, val request: ResourceRequest)

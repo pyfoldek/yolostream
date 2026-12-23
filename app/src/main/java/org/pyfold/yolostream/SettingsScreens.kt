@@ -121,6 +121,7 @@ private fun LookPage(s: Settings, change: ((Settings) -> Settings) -> Unit, door
         item {
             Group {
                 Pick("Тема") { Chips(listOf("system" to "Как в системе", "dark" to "Тёмная", "light" to "Светлая"), { it.first == l.theme }, { it.second }, side = 14.dp) { v -> look { it.copy(theme = v.first) } } }
+                Toggle("Цвет от фильма", l.tint, "Страница и плеер берут цвет с картинки") { v -> look { it.copy(tint = v) } }
                 Toggle("Чёрный фон", l.amoled, "Для экранов OLED, в тёмной теме") { v -> look { it.copy(amoled = v) } }
             }
         }
@@ -181,6 +182,8 @@ private fun ShelvesPage(s: Settings, shelves: List<Shelf>, change: ((Settings) -
         item {
             Group {
                 Slide("Постеры", h.poster.toFloat(), 96f..190f, { "${it.toInt()}" }) { v -> home { it.copy(poster = v.toInt()) } }
+                Toggle("Русские названия", h.russian, "Берутся из самого приложения, без сети") { v -> home { it.copy(russian = v) } }
+                Toggle("Русские описания", h.about, "Из Википедии: она увидит, какую страницу ты открыл") { v -> home { it.copy(about = v) } }
                 Toggle("Названия под постерами", h.names) { v -> home { it.copy(names = v) } }
                 Toggle("Большие карточки сверху", h.hero) { v -> home { it.copy(hero = v) } }
                 Pick("Открывать сначала") { Chips(Tab.entries, { it.name == h.start }, { it.title }, side = 14.dp) { v -> home { it.copy(start = v.name) } } }
@@ -239,7 +242,6 @@ private fun PrivacyPage(s: Settings, change: ((Settings) -> Settings) -> Unit, d
         }
         item {
             Group {
-                Toggle("Торренты", p.torrents, "Другие участники видят твой IP", D.drawable.ic_groups) { v -> privacy { it.copy(torrents = v) } }
                 Line("Журнал сети", text = "Куда ходит приложение", icon = D.drawable.ic_history, onClick = onJournal)
             }
         }
@@ -286,7 +288,7 @@ private fun ChoicePage(s: Settings, change: ((Settings) -> Settings) -> Unit, on
                 Pick("Язык озвучки") { Chips(Picker.languages.toList(), { it.first == c.language }, { it.second }, side = 14.dp) { v -> choice { it.copy(language = v.first) } } }
             }
         }
-        item { Hint("Качество, размер и язык читаются из названия источника. Если дополнение их не пишет, выбор будет наугад.") }
+        item { Hint("Качество, размер и язык читаются из названия источника. Если источник их не пишет, выбор будет наугад.") }
     }
 }
 
@@ -307,7 +309,7 @@ private fun LampacPage(s: Settings, change: ((Settings) -> Settings) -> Unit, do
     val scope = rememberCoroutineScope()
     Page("Lampac NextGen", onBack) {
         if (l.url.isNotEmpty()) item {
-            Group { Toggle("Искать в Lampac", l.on, "Вместе с дополнениями Stremio", D.drawable.ic_live_tv) { v -> change { it.copy(lampac = it.lampac.copy(on = v)) } } }
+            Group { Toggle("Искать в Lampac", l.on, "Отсюда приходит всё видео, и аниме тоже", D.drawable.ic_live_tv) { v -> change { it.copy(lampac = it.lampac.copy(on = v)) } } }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -360,12 +362,15 @@ private fun PlayerPage(s: Settings, change: ((Settings) -> Settings) -> Unit, on
         item {
             Group {
                 Toggle("Следующая серия сама", p.next, icon = D.drawable.ic_skip_next) { v -> player { it.copy(next = v) } }
+                Toggle("Пропускать рекламу", p.ads, "Там, где источник её отметил") { v -> player { it.copy(ads = v) } }
+                Toggle("Пропускать заставку самому", p.intro, "Перемотай её один раз, и приложение запомнит место для всего сезона") { v -> player { it.copy(intro = v) } }
                 Toggle("Картинка в картинке", p.pip, "Когда уходишь из приложения", D.drawable.ic_picture_in_picture_alt) { v -> player { it.copy(pip = v) } }
             }
         }
         item {
             Group(title = "Субтитры") {
                 Toggle("Включать сразу", p.subtitlesOn, icon = D.drawable.ic_subtitles) { v -> player { it.copy(subtitlesOn = v) } }
+                Toggle("Если нет нужной озвучки", p.rescue, "Субтитры включатся сами") { v -> player { it.copy(rescue = v) } }
                 Pick("Язык") { Chips(Picker.languages.toList().drop(1), { it.first == p.subtitles }, { it.second }, side = 14.dp) { v -> player { it.copy(subtitles = v.first) } } }
                 Slide("Размер", p.subtitleSize.toFloat(), 14f..40f, { "${it.toInt()}" }) { v -> player { it.copy(subtitleSize = v.toInt()) } }
                 Toggle("Подложка", p.subtitleBack) { v -> player { it.copy(subtitleBack = v) } }

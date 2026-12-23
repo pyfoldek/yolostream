@@ -1,0 +1,7 @@
+HSPLorg/pyfold/yolostream/**;->**(**)**
+Lorg/pyfold/yolostream/**;
+HSPLcom/stremio/core/Core;->**(**)**
+HSPLcoil3/**;->**(**)**
+HSPLokhttp3/internal/**;->**(**)**
+HSPLandroidx/compose/foundation/pager/**;->**(**)**
+HSPLandroidx/compose/foundation/lazy/**;->**(**)**

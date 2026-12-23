@@ -83,7 +83,7 @@ class Files(private val dir: File) : Storage {
 }
 
 /** The core of Stremio as flows of simple things. */
-class Engine(private val dir: File, private val net: Net, private val scope: CoroutineScope) {
+class Engine(private val dir: File, private val net: Net, private val scope: CoroutineScope, private val first: () -> Unit = {}) {
     val home: StateFlow<List<Shelf>> field = MutableStateFlow(emptyList())
     val going: StateFlow<List<Title>> field = MutableStateFlow(emptyList())
     val found: StateFlow<List<Shelf>> field = MutableStateFlow(emptyList())
@@ -91,15 +91,11 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
     val library: StateFlow<Library> field = MutableStateFlow(Library())
     val details: StateFlow<Details?> field = MutableStateFlow(null)
     val addons: StateFlow<List<Addon>> field = MutableStateFlow(emptyList())
-    val community: StateFlow<List<Addon>> field = MutableStateFlow(emptyList())
-    val offered: StateFlow<Offer?> field = MutableStateFlow(null)
     /** The mail of the account, null without one. */
     val account: StateFlow<String?> field = MutableStateFlow(null)
     val message: StateFlow<String> field = MutableStateFlow("")
     private val resume = MutableStateFlow<Pair<String?, Long>?>(null)
     private val ready = MutableStateFlow(false)
-
-    data class Offer(val url: String, val addon: Addon? = null, val error: String? = null)
 
     /** Sources that do not come from the core. */
     data class Extra(val title: String, val video: String, val sources: List<Source>, val waiting: Int)
@@ -119,6 +115,7 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
 
     fun start(sync: Boolean) {
         scope.launch(Dispatchers.IO) {
+            runCatching(first)
             val error = Core.start(Files(dir), net, ::heard)
             if (error != null) {
                 message.value = "Ядро не запустилось: ${error.message}"
@@ -132,6 +129,8 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
             if (sync) sync()
         }
         scope.launch(order) {
+            // asked before it is ready, the core takes the whole app down with it
+            ready.first { it }
             for (ring in bell) {
                 val now = synchronized(dirty) { EnumSet.copyOf(dirty).also { dirty.clear() } }
                 for (f in now) runCatching { read(f) }.onFailure { android.util.Log.w("Engine", "$f: ${it.javaClass.simpleName}") }
@@ -152,17 +151,9 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
         when (c.typeCase) {
             Event.TypeCase.USER_AUTHENTICATED -> say("Вход выполнен")
             Event.TypeCase.USER_LOGGED_OUT -> say("Выход выполнен")
-            Event.TypeCase.ADDON_INSTALLED -> {
-                say("Дополнение установлено")
-                loadHome()
-            }
-            Event.TypeCase.ADDON_UNINSTALLED -> {
-                say("Дополнение удалено")
-                loadHome()
-            }
             Event.TypeCase.ADDONS_PULLED_FROM_API -> loadHome()
             Event.TypeCase.ERROR -> when (c.error.source.typeCase) {
-                Event.TypeCase.USER_AUTHENTICATED, Event.TypeCase.ADDON_INSTALLED, Event.TypeCase.ADDON_UNINSTALLED -> say(c.error.error)
+                Event.TypeCase.USER_AUTHENTICATED -> say(c.error.error)
                 else -> Unit
             }
             else -> Unit
@@ -268,36 +259,6 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
         setAddonsWithFilters(AddonsWithFilters.Selected.newBuilder().setRequest(ResourceRequest.newBuilder().setBase("").setPath(path("", "", ""))))
     }
 
-    fun loadCommunity() = load(Field.Addons) {
-        setAddonsWithFilters(
-            AddonsWithFilters.Selected.newBuilder().setRequest(
-                ResourceRequest.newBuilder().setBase("https://v3-cinemeta.strem.io/manifest.json").setPath(path("addon_catalog", "all", "community")),
-            ),
-        )
-    }
-
-    fun offer(url: String) {
-        val clean = address(url)
-        offered.value = Offer(clean)
-        load(Field.AddonDetails) { setAddonDetails(AddonDetails.Selected.newBuilder().setTransportUrl(clean)) }
-    }
-
-    fun refuse() {
-        offered.value = null
-        send(Field.AddonDetails) { setUnload(Action.ActionUnload.getDefaultInstance()) }
-    }
-
-    fun install(a: Addon) {
-        val raw = a.raw ?: return
-        ctx { setInstallAddon(raw) }
-        refuse()
-    }
-
-    fun uninstall(a: Addon) {
-        val raw = a.raw ?: return
-        ctx { setUninstallAddon(raw) }
-    }
-
     fun login(mail: String, password: String) = ctx {
         setAuthenticate(AuthRequest.newBuilder().setLogin(AuthRequest.Login.newBuilder().setEmail(mail.trim()).setPassword(password).setFacebook(false)))
     }
@@ -353,25 +314,14 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
             Field.ContinueWatchingPreview -> going.value = ContinueWatchingPreview.parseFrom(Core.state(field)).libraryItemsList.map { it.title() }
             Field.Discover -> discover.value = CatalogWithFilters.parseFrom(Core.state(field)).view()
             Field.Library -> library.value = LibraryWithFilters.parseFrom(Core.state(field)).let { l ->
-                Library(l.selectable.typesList.map { (if (it.hasType()) it.type else null) to it.selected }, l.catalogList.map { it.title() }, l.selectable.hasNextPage())
+                Library(l.selectable.typesList.map { (if (it.hasType()) it.type else null) to it.selected }, l.catalogList.map { it.title() }.distinctBy { it.id }, l.selectable.hasNextPage())
             }
             Field.MetaDetails -> MetaDetails.parseFrom(Core.state(field)).let(::show)
             Field.Addons -> AddonsWithFilters.parseFrom(Core.state(field)).let { a ->
                 val c = a.catalog
                 if (!a.hasCatalog() || c.contentCase != LoadableAddonCatalog.ContentCase.READY) return
                 val list = c.ready.itemsList.map { it.addon() }
-                if (a.selected.request.base.isEmpty()) addons.value = list else community.value = list
-            }
-            Field.AddonDetails -> AddonDetails.parseFrom(Core.state(field)).let { a ->
-                val o = offered.value ?: return
-                if (!a.hasSelected() || a.selected.transportUrl != o.url) return
-                val r = a.remoteAddon
-                offered.value = when {
-                    r.contentCase == LoadableDescriptor.ContentCase.READY -> o.copy(addon = r.ready.addon(), error = null)
-                    a.hasLocalAddon() -> o.copy(addon = a.localAddon.addon(), error = null)
-                    r.contentCase == LoadableDescriptor.ContentCase.ERROR -> o.copy(error = r.error.message)
-                    else -> o
-                }
+                if (a.selected.request.base.isEmpty()) addons.value = list.filter { own(it.url) }
             }
             Field.Player -> Player.parseFrom(Core.state(field)).let { p ->
                 if (p.hasLibraryItem()) resume.value = p.libraryItem.state.let { (if (it.hasVideoId()) it.videoId else null) to it.timeOffset }
@@ -396,15 +346,16 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
         val hoped = outside() && base.copy(videoId = at).wanted() != null
         details.value = base.copy(
             videoId = at,
-            sources = more?.sources.orEmpty() + m.streamsList.filter { it.contentCase == LoadableStreams.ContentCase.READY }.flatMap { s -> s.ready.streamsList.map { it.source(s.title, s.request) } },
-            waiting = m.streamsList.count { it.contentCase == LoadableStreams.ContentCase.LOADING } + if (hoped) more?.waiting ?: 1 else 0,
-            asked = m.streamsCount + if (hoped) 1 else 0,
+            sources = more?.sources.orEmpty(),
+            waiting = if (hoped) more?.waiting ?: 1 else 0,
+            asked = if (hoped) 1 else 0,
         )
     }
 
     private fun CatalogsWithExtra.shelves(): List<Shelf> = catalogsList.mapNotNull { c ->
         val p = c.pagesList.firstOrNull() ?: return@mapNotNull null
-        val titles = if (p.contentCase == LoadablePage.ContentCase.READY) p.ready.metaItemsList.map { it.title() } else emptyList()
+        if (!own(p.request.base)) return@mapNotNull null
+        val titles = if (p.contentCase == LoadablePage.ContentCase.READY) p.ready.metaItemsList.map { it.title() }.distinctBy { it.id } else emptyList()
         val loading = p.contentCase == LoadablePage.ContentCase.LOADING || p.contentCase == LoadablePage.ContentCase.CONTENT_NOT_SET
         if (titles.isEmpty() && !loading) return@mapNotNull null
         val name = (if (p.hasCatalogName()) p.catalogName else p.title).let { names[it] ?: it }
@@ -415,7 +366,7 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
         val pages = catalog.pagesList
         return Discover(
             selectable.typesList.map { Pill(typeName(it.type), it.selected, it.request) },
-            selectable.catalogsList.map { Pill(names[it.name] ?: it.name, it.selected, it.request) },
+            selectable.catalogsList.filter { own(it.request.base) }.map { Pill(names[it.name] ?: it.name, it.selected, it.request) },
             selectable.extraList.firstOrNull { it.name == "genre" }?.optionsList.orEmpty().map { Pill(if (it.hasValue()) genreName(it.value) else "Любой жанр", it.selected, it.request) },
             pages.filter { it.contentCase == LoadablePage.ContentCase.READY }.flatMap { it.ready.metaItemsList }.map { it.title() }.distinctBy { it.id },
             pages.any { it.contentCase == LoadablePage.ContentCase.LOADING },
@@ -428,15 +379,8 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
         private val names = mapOf("Popular" to "Популярное", "New" to "Новинки", "Featured" to "Избранное", "Last videos" to "Последние серии", "Calendar videos" to "Скоро")
         private val date = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("ru")).withZone(ZoneId.systemDefault())
 
-        /** The address of a manifest out of whatever was pasted or opened. */
-        fun address(text: String): String {
-            val rest = text.trim().substringAfter("://")
-            val scheme = text.trim().substringBefore("://", "stremio")
-            // a machine at home rarely has a certificate
-            val safe = if (scheme != "stremio") scheme else if (Net.home(rest.substringBefore('/').substringBefore(':'))) "http" else "https"
-            val path = if (rest.substringBefore('?').endsWith("/manifest.json")) rest else rest.trimEnd('/') + "/manifest.json"
-            return "$safe://$path"
-        }
+        /** Only the catalogue and the subtitles of Stremio itself; the account may hold other addons, and they are left alone. */
+        fun own(url: String) = url.startsWith("https://") && url.substringAfter("://").substringBefore('/').endsWith(".strem.io")
 
         fun ratio(s: PosterShape) = when (s) {
             PosterShape.Landscape -> 16f / 9f

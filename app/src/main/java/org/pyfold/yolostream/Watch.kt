@@ -2,6 +2,8 @@ package org.pyfold.yolostream
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.view.SurfaceView
 import androidx.annotation.OptIn
@@ -69,6 +71,9 @@ data class Film(
     val torrent: Torrents.State? = null,
     val sleep: Int = 0,
     val series: Boolean = false,
+    /** Where to jump to from here, when this part is known to be an opening or advertising. */
+    val skip: Long? = null,
+    val boost: Int = 0,
 )
 
 /** One evening before the screen: the player, its tracks, and what the core has to know about it. */
@@ -90,6 +95,13 @@ class Watch(private val context: Context, private val app: App, private val scop
     private var tried = mutableSetOf<Source>()
     private var sleepAt = 0L
     private var subJob: Job? = null
+    /** The end of the episode is the time to sleep. */
+    private var sleepAfter = false
+    private var skips: List<Skip> = emptyList()
+    private var jumped = mutableSetOf<Skip>()
+    private var heard = false
+    private var ahead = false
+    private var loud: LoudnessEnhancer? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(on: Boolean) {
@@ -104,7 +116,7 @@ class Watch(private val context: Context, private val app: App, private val scop
                     app.engine.time(player.duration, player.duration)
                     app.engine.ended()
                 }
-                if (settings.player.next && mine.value.next != null) next()
+                if (sleepAfter) sleep(0) else if (settings.player.next && mine.value.next != null) next()
             }
         }
 
@@ -112,7 +124,10 @@ class Watch(private val context: Context, private val app: App, private val scop
             if (size.width > 0 && size.height > 0) mine.update { it.copy(aspect = size.width * size.pixelWidthHeightRatio / size.height) }
         }
 
-        override fun onTracksChanged(tracks: Tracks) = readTracks(tracks)
+        override fun onTracksChanged(tracks: Tracks) {
+            readTracks(tracks)
+            native(tracks)
+        }
 
         override fun onCues(group: CueGroup) {
             if (cues.isNotEmpty()) return
@@ -125,7 +140,9 @@ class Watch(private val context: Context, private val app: App, private val scop
     }
 
     init {
+        player.audioSessionId = context.getSystemService(AudioManager::class.java).generateAudioSessionId()
         player.addListener(listener)
+        if (settings.player.boost > 0) boost(settings.player.boost)
         open(play)
         scope.launch {
             while (true) {
@@ -144,7 +161,12 @@ class Watch(private val context: Context, private val app: App, private val scop
 
     fun report() {
         if (!secret && player.duration > 0 && player.playbackState != Player.STATE_ENDED) app.engine.time(player.currentPosition, player.duration)
+        val group = play.source.group
+        val id = play.details.title.id
+        if (!secret && mine.value.series && group != null && player.currentPosition > 60_000 && settings.voices[id] != group) app.store.change { it.copy(voices = it.voices.keep(id, group)) }
     }
+
+    private val season: String? get() = play.details.let { d -> d.episodes.firstOrNull { it.id == d.videoId }?.let { "${d.title.id}:${it.season}" } }
 
     private fun tick() {
         val at = player.currentPosition
@@ -153,11 +175,20 @@ class Watch(private val context: Context, private val app: App, private val scop
             sleepAt = 0
             player.pause()
         }
+        val here = skips.firstOrNull { at >= it.from && at < it.to - 1_500 }
+        if (here != null && player.playWhenReady && (if (here.ad) settings.player.ads else settings.player.intro) && jumped.add(here)) player.seekTo(here.to)
+        // the next episode looks for its sources while this one ends
+        val end = player.duration
+        if (!ahead && f.next != null && app.loads.done(f.next.id) == null && settings.player.next && end > 600_000 && end - at in 1..100_000) {
+            ahead = true
+            app.engine.open(play.details.title, f.next.id)
+        }
         mine.value = f.copy(
+            skip = here?.to,
             at = at, long = player.duration.coerceAtLeast(0), loaded = player.bufferedPosition,
             words = if (cues.isNotEmpty()) Subs.at(cues, at - f.delay) else f.words,
             torrent = if (f.source?.kind == Kind.TORRENT) app.torrents.state() else null,
-            sleep = if (sleepAt > 0) ((sleepAt - System.currentTimeMillis()) / 60_000 + 1).toInt() else 0,
+            sleep = if (sleepAfter) -1 else if (sleepAt > 0) ((sleepAt - System.currentTimeMillis()) / 60_000 + 1).toInt() else 0,
         )
     }
 
@@ -166,33 +197,42 @@ class Watch(private val context: Context, private val app: App, private val scop
         opening?.cancel()
         player.stop()
         setCues(emptyList())
+        heard = false
+        ahead = false
+        jumped.clear()
         val d = p.details
         val e = d.episodes.firstOrNull { it.id == d.videoId }
         val s = p.source
+        learn(s.skips)
         mine.value = Film(
-            d.title.name, e?.let { "${it.season}×${it.number} · ${it.name}" } ?: d.title.year.orEmpty(), e?.picture ?: d.title.back, s,
+            d.title.label, e?.let { "${it.season}×${it.number} · ${it.name}" } ?: d.title.year.orEmpty(), e?.picture ?: d.title.back, s,
             Picker.sorted(d.sources.filter { it.kind == Kind.DIRECT || it.kind == Kind.TORRENT && settings.privacy.torrents }, settings.choice, settings.privacy.torrents),
-            stage = if (s.kind == Kind.TORRENT) "Ищу раздающих" else "Подключаюсь", next = after(d, e), sleep = mine.value.sleep, series = e != null,
+            stage = if (s.kind == Kind.TORRENT) "Ищу раздающих" else "Подключаюсь", next = after(d, e), sleep = mine.value.sleep, series = e != null, boost = mine.value.boost,
         )
         opening = scope.launch {
             try {
                 val at = if (from >= 0) from else if (secret) 0 else app.engine.watch(s, d)
                 val factory: DataSource.Factory
                 val uri: Uri
-                if (s.kind == Kind.TORRENT) {
+                val kept = s.local?.let(app.loads::done)?.request()
+                if (kept != null) {
+                    uri = kept.uri
+                    factory = withContext(Dispatchers.IO) { app.loads.reader() }
+                } else if (s.kind == Kind.TORRENT) {
                     withContext(Dispatchers.IO) { app.torrents.open(s) }
                     mine.update { it.copy(stage = "Набираю начало") }
                     uri = Uri.parse("torrent://film")
                     factory = DataSource.Factory { app.torrents.source() }
                 } else {
                     val real = withContext(Dispatchers.IO) { app.lampac.resolve(s) }
+                    if (real.skips.isNotEmpty()) learn(real.skips)
                     if (real.subs.isNotEmpty()) mine.update { it.copy(outer = (real.subs + it.outer).distinctBy { x -> x.url }) }
                     uri = Uri.parse(real.url)
                     val http = withContext(Dispatchers.IO) { app.net.streams }
                     factory = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http).setDefaultRequestProperties(real.headers))
                 }
-                val item = MediaItem.Builder().setUri(uri).setMimeType(mime(uri)).setMediaMetadata(
-                    MediaMetadata.Builder().setTitle(if (secret) "YoloStream" else d.title.name).setSubtitle(if (secret) null else mine.value.line).build(),
+                val item = (kept?.toMediaItem()?.buildUpon() ?: MediaItem.Builder().setUri(uri).setMimeType(mime(uri))).setMediaMetadata(
+                    MediaMetadata.Builder().setTitle(if (secret) "YoloStream" else d.title.label).setSubtitle(if (secret) null else mine.value.line).build(),
                 ).build()
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setPreferredAudioLanguage(settings.choice.language.ifEmpty { null })
@@ -220,6 +260,43 @@ class Watch(private val context: Context, private val app: App, private val scop
         }
     }
 
+    /** What the source has marked, and the opening the user has jumped over before. */
+    private fun learn(marked: List<Skip>) {
+        val own = season?.let(settings.intros::get)?.takeIf { it.size == 2 }?.let { Skip((it[0] - 2_000).coerceAtLeast(0), it[1], false) }
+        skips = marked + listOfNotNull(own.takeIf { marked.none { m -> !m.ad } })
+    }
+
+    private fun speaks(f: Format, language: String): Boolean {
+        if (f.language?.let { Subs.same(it, language) } == true) return true
+        val label = f.label ?: return false
+        val named = Picker.read(label).languages
+        return language in named || language == "ru" && named.isEmpty() && f.language.let { it == null || it == "und" } && label.lowercase().let { l -> l.any { it in 'а'..'я' } && "ориг" !in l }
+    }
+
+    /** Files often forget to say which voice is which, so it is looked for by name as well. Once for a film: then the user decides. */
+    private fun native(tracks: Tracks) {
+        val want = settings.choice.language
+        val groups = tracks.groups.withIndex().filter { it.value.type == C.TRACK_TYPE_AUDIO }
+        if (heard || want.isEmpty() || groups.isEmpty()) return
+        heard = true
+        val all = groups.flatMap { (g, x) -> (0 until x.length).filter { x.isTrackSupported(it, true) }.map { Triple(x.getTrackFormat(it), x.isTrackSelected(it), Track("", false, g, it)) } }
+        val now = all.firstOrNull { it.second } ?: return
+        if (speaks(now.first, want)) return
+        val other = all.firstOrNull { speaks(it.first, want) && it.first.label.orEmpty().lowercase().let { l -> "коммент" !in l && "comment" !in l } }
+        if (other != null) return choose(other.third, C.TRACK_TYPE_AUDIO)
+        val foreign = now.first.language.let { it != null && it != "und" } || play.source.facts.languages.isNotEmpty()
+        if (!foreign || want in play.source.facts.languages || !settings.player.rescue || settings.player.subtitlesOn) return
+        val asked = play
+        scope.launch {
+            // subtitles come from the addons a little later than the film
+            val s = withTimeoutOrNull(9_000) { film.first { f -> f.outer.any { Subs.same(it.lang, want) } } }?.outer?.firstOrNull { Subs.same(it.lang, want) } ?: return@launch
+            if (asked === play && mine.value.sub == null) {
+                choose(s)
+                app.engine.say("Озвучки нет, включаю субтитры")
+            }
+        }
+    }
+
     private fun failed(text: String) {
         tried += play.source
         // a dead link is not the end of the evening: the next best one takes over
@@ -233,15 +310,6 @@ class Watch(private val context: Context, private val app: App, private val scop
             open(play.copy(source = other))
         } else {
             mine.update { it.copy(error = text, waiting = false, stage = "") }
-        }
-    }
-
-    /** A server in between may hide the ending of the name, and with it the kind of the stream. */
-    private fun mime(uri: Uri): String? = uri.toString().lowercase().let {
-        when {
-            ".m3u8" in it -> MimeTypes.APPLICATION_M3U8
-            ".mpd" in it -> MimeTypes.APPLICATION_MPD
-            else -> null
         }
     }
 
@@ -263,12 +331,16 @@ class Watch(private val context: Context, private val app: App, private val scop
     fun next() {
         val e = mine.value.next ?: return
         report()
+        app.loads.done(e.id)?.let {
+            tried.clear()
+            return open(Play(play.details.copy(videoId = e.id), it.source()))
+        }
         opening?.cancel()
         player.stop()
         val group = play.source.group
         mine.update { it.copy(stage = "Готовлю: ${e.name}", waiting = true, error = null, words = null, picture = null) }
         opening = scope.launch {
-            app.engine.open(play.details.title, e.id)
+            if (app.engine.details.value?.videoId != e.id) app.engine.open(play.details.title, e.id)
             fun fits(d: Details?) = d != null && d.videoId == e.id && d.asked > 0
             // the same release, if it is there, is worth no more waiting
             val d = withTimeoutOrNull(12_000) {
@@ -297,6 +369,12 @@ class Watch(private val context: Context, private val app: App, private val scop
     fun seek(to: Long) {
         val end = player.duration
         val at = if (end > 0) to.coerceIn(0, end) else to.coerceAtLeast(0)
+        val was = player.currentPosition
+        // one long jump near the beginning of an episode is the opening
+        val key = season
+        if (!secret && key != null && was in 0..420_000 && at - was in 40_000..200_000 && skips.none { !it.ad && was in it.from..it.to }) {
+            app.store.change { it.copy(intros = it.intros.keep(key, listOf(was, at))) }
+        }
         player.seekTo(at)
         mine.update { it.copy(at = at) }
         if (!secret && end > 0) app.engine.seek(at, end)
@@ -309,7 +387,19 @@ class Watch(private val context: Context, private val app: App, private val scop
 
     fun sleep(minutes: Int) {
         sleepAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0
+        sleepAfter = minutes < 0
         tick()
+    }
+
+    fun boost(db: Int) {
+        // some phones have no such effect
+        runCatching {
+            val l = loud ?: LoudnessEnhancer(player.audioSessionId).also { loud = it }
+            l.setTargetGain(db * 100)
+            l.enabled = db > 0
+            mine.update { it.copy(boost = db) }
+        }.onFailure { app.engine.say("Телефон не умеет делать громче") }
+        if (settings.player.boost != db) app.store.change { it.copy(player = it.player.copy(boost = db)) }
     }
 
     fun shift(ms: Long) = mine.update { it.copy(delay = if (ms == 0L) 0 else it.delay + ms) }
@@ -364,6 +454,7 @@ class Watch(private val context: Context, private val app: App, private val scop
 
     fun close() {
         report()
+        runCatching { loud?.release() }
         session.release()
         player.release()
         if (!secret) app.engine.leave()

@@ -60,6 +60,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.luminance
 
 @Composable
 fun LookTheme(look: Look, dark: Boolean, content: @Composable () -> Unit) {
@@ -86,7 +89,6 @@ class MainActivity : FragmentActivity() {
         super.onCreate(state)
         val privacy = app.store.settings.value.privacy
         hide(privacy.secure || privacy.lock)
-        if (state == null) receive(intent)
         setContent {
             val s by app.store.settings.collectAsStateWithLifecycle()
             val dark = when (s.look.theme) {
@@ -105,20 +107,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        receive(intent)
-    }
-
-    /** A link from outside only shows the addon: any page could have opened it. */
-    private fun receive(i: Intent?) {
-        if (i?.action == Intent.ACTION_VIEW) i.dataString?.let(app.engine::offer)
-    }
-
     override fun onStart() {
         super.onStart()
         open = app.unlocked || !app.store.settings.value.privacy.lock
         if (!open) ask()
+        app.loads.wake()
     }
 
     private fun ask() {
@@ -138,7 +131,14 @@ class MainActivity : FragmentActivity() {
         prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("YoloStream").setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL).build())
     }
 
+    private val asked = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+
     inner class Way : Doors {
+        /** The progress in the shade; downloads go on without it as well. */
+        fun notes() {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) asked.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         override fun icon(name: String) {
             for ((n, _) in icons) packageManager.setComponentEnabledSetting(
                 ComponentName(packageName, "org.pyfold.yolostream.Icon$n"),
@@ -207,8 +207,10 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
     val going by engine.going.collectAsStateWithLifecycle()
     val library by engine.library.collectAsStateWithLifecycle()
     val details by engine.details.collectAsStateWithLifecycle()
+    val loads by app.loads.list.collectAsStateWithLifecycle()
+    val here = remember(loads) { loads.associateBy { it.id } }
+    var taking by remember { mutableStateOf<Pair<String, Episode?>?>(null) }
     val message by engine.message.collectAsStateWithLifecycle()
-    val offered by engine.offered.collectAsStateWithLifecycle()
     var held by remember { mutableStateOf<Title?>(null) }
     var wanted by remember { mutableStateOf<String?>(null) }
     var sources by remember { mutableStateOf(false) }
@@ -228,6 +230,13 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
     }
     /** An empty name means the film itself. */
     fun play(d: Details, e: Episode?) {
+        val id = e?.id ?: d.title.id
+        // what is on the phone needs no source
+        here[id]?.takeIf { it.done }?.let { return way.play(Play(d.copy(videoId = id), it.source())) }
+        if (!s.lampac.ready) {
+            engine.say("Сначала подключи Lampac")
+            return push("lampac")
+        }
         if (e != null && d.videoId != e.id) engine.open(d.title, e.id) else if (d.videoId == null && d.asked == 0) engine.open(d.title, d.title.id)
         if (s.choice.auto) wanted = e?.id ?: "" else sources = true
     }
@@ -244,10 +253,10 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
         while (true) {
             val d = engine.details.value ?: break
             val here = id.isEmpty() || d.videoId == id
-            val best = if (here) Picker.best(d.sources, s.choice, s.privacy.torrents) else null
+            val best = if (here) Picker.best(d.sources, s.choice, s.privacy.torrents, s.voices[d.title.id]) else null
             val spent = System.currentTimeMillis() - since
             val done = here && d.asked > 0 && d.waiting == 0
-            if (best != null && (done || spent > 3_500)) {
+            if (best != null && (done || spent > 3_500 || Picker.perfect(best, s.choice, s.voices[d.title.id]))) {
                 start(best)
                 break
             }
@@ -280,7 +289,7 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
                 when (at) {
                     "HOME" -> HomeScreen(
                         shelves, going, s.home, s.privacy.incognito, onShown,
-                        { t -> show(t); if (t.videoId != null) { engine.open(t, t.videoId); if (s.choice.auto) wanted = t.videoId } }, { held = it },
+                        { t -> here[t.videoId ?: t.id]?.takeIf { it.done }?.let { way.play(Play(Load.details(it, loads), it.source())) } ?: run { show(t); if (t.videoId != null) { engine.open(t, t.videoId); if (s.choice.auto && s.lampac.ready) wanted = t.videoId } } }, { held = it },
                         { x -> x.request?.let { engine.browse(it); text = ""; tab = Tab.FIND } },
                         { app.store.change { it.copy(privacy = it.privacy.copy(incognito = !it.privacy.incognito)) }; engine.say(if (s.privacy.incognito) "Инкогнито выключено" else "Инкогнито: просмотр не запомнится") },
                         { push("wheel") }, { push("settings") },
@@ -289,23 +298,28 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
                         val found by engine.found.collectAsStateWithLifecycle()
                         val d by engine.discover.collectAsStateWithLifecycle()
                         LaunchedEffect(d.types, d.catalogs) { if (d.titles.isEmpty() && !d.loading && d.catalogs.isNotEmpty() && d.catalogs.none { it.on }) engine.browse(d.catalogs.first().request) }
-                        FindScreen(text, found, d, s.home, { text = it }, { engine.browse(it.request) }, engine::browseMore, { held = it }, onShown)
+                        val quick by produceState(emptyList<Title>(), text, s.home.russian) { value = if (s.home.russian) withContext(Dispatchers.Default) { Names.search(text) } else emptyList() }
+                        FindScreen(text, if (quick.isEmpty()) found else listOf(Shelf("quick", "Сразу", "", quick)) + found, d, s.home, { text = it }, { engine.browse(it.request) }, engine::browseMore, { held = it }, onShown)
                     }
                     "MINE" -> MineScreen(library, s.home, engine::loadLibrary, engine::libraryMore, { held = it }, onShown)
-                    "ADDONS" -> {
-                        val installed by engine.addons.collectAsStateWithLifecycle()
-                        val community by engine.community.collectAsStateWithLifecycle()
-                        AddonsScreen(installed, community, { if (it) engine.loadCommunity() else engine.loadInstalled() }, engine::offer, { way.web(it.url.removeSuffix("manifest.json") + "configure") }, engine::uninstall, lampac = lampacLine(s.lampac), onLampac = { push("lampac") })
+                    "LOADS" -> {
+                        val note by app.loads.note.collectAsStateWithLifecycle()
+                        val space by produceState(0L, loads.size) { while (true) { value = withContext(Dispatchers.IO) { app.loads.space }; delay(5_000) } }
+                        LoadsScreen(loads, note, space, s.wifiLoads, { v -> app.store.change { it.copy(wifiLoads = v) } }, { x -> way.play(Play(Load.details(x, loads), x.source())) }, app.loads::pause, app.loads::resume, app.loads::remove)
                     }
                     "wheel" -> WheelScreen(remember(shelves, library) { shelves.flatMap { it.titles } + library.titles }, ::pop, onShown)
                     "title" -> details?.let { d ->
+                        val about by produceState(app.about[d.title.id], d.title.id, s.home.about) { value = if (s.home.about) app.about(d.title.id) else null }
+                        LookTheme(tinted(s.look, d.title.back ?: d.title.poster), MaterialTheme.colorScheme.background.luminance() < 0.5f) {
                         TitleScreen(
                             d, if (wanted != null) "Выбираю источник…" else null, ::pop, { play(d, it) },
                             { e -> if (e != null && d.videoId != e.id) engine.open(d.title, e.id); sources = true },
                             { engine.save(d.title, it) }, engine::markWatched, { engine.markEpisode(it.id, !it.watched) }, engine::markSeason,
                             { way.web("https://www.youtube.com/watch?v=" + d.trailer) },
-                            { way.share(d.title.name + if (d.title.id.startsWith("tt")) "\nhttps://www.imdb.com/title/${d.title.id}/" else "") },
+                            { way.share(d.title.label + if (d.title.id.startsWith("tt")) "\nhttps://www.imdb.com/title/${d.title.id}/" else "") }, about, here,
+                            { e -> if (e != null && d.videoId != e.id) engine.open(d.title, e.id); taking = d.title.id to e },
                         )
+                        }
                     }
                     else -> {
                         val account by engine.account.collectAsStateWithLifecycle()
@@ -329,7 +343,19 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
     }
     if (sources) details?.let { d ->
         Sheet("Источники", { sources = false }) {
-            SourcesBody(d.sources, d.waiting, s.choice, s.privacy.torrents, onAddons = { sources = false; while (pages.isNotEmpty()) pop(); tab = Tab.ADDONS }) { sources = false; start(it) }
+            SourcesBody(d.sources, d.waiting, s.choice, s.privacy.torrents, onLampac = if (s.lampac.ready) null else ({ sources = false; push("lampac") })) { sources = false; start(it) }
+        }
+    }
+    taking?.let { (id, e) ->
+        val d = details?.takeIf { it.title.id == id } ?: return@let
+        Sheet(if (e == null) "Скачать" else "Скачать ${e.season}×${e.number}", { taking = null }) {
+            val right = e == null || d.videoId == e.id
+            LoadBody(if (right) d else d.copy(sources = emptyList(), waiting = 1), e, s.choice, here.filterValues { it.state != Load.State.ERROR }.keys, remember { app.loads.space }, if (s.lampac.ready) null else ({ taking = null; push("lampac") })) { list, source, height ->
+                taking = null
+                way.notes()
+                app.loads.add(if (e == null) listOf(Load.of(d, null, source, height)) else list.map { Load.of(d, it, source, height) }, source)
+                engine.say(if (list.size > 1) "Скачиваю серий: ${list.size}" else "Скачиваю")
+            }
         }
     }
     torrent?.let { x ->
@@ -342,7 +368,7 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
         }
     }
     held?.let { t ->
-        Sheet(t.name, { held = null }) {
+        Sheet(t.label, { held = null }) {
             Group {
                 Line("Открыть", icon = D.drawable.ic_info, onClick = { held = null; show(t) })
                 Line(if (t.saved) "Убрать из «Моё»" else "Добавить в «Моё»", icon = if (t.saved) D.drawable.ic_bookmark else D.drawable.ic_bookmark_add, onClick = { engine.save(t, !t.saved); held = null })
@@ -350,7 +376,6 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
             }
         }
     }
-    offered?.let { o -> Sheet("Новое дополнение", engine::refuse) { OfferBody(o, engine::install, { way.web(it.url.removeSuffix("manifest.json") + "configure"); engine.refuse() }, engine::refuse) } }
 }
 
 class PlayerActivity : ComponentActivity() {
@@ -378,7 +403,7 @@ class PlayerActivity : ComponentActivity() {
             val s by app.store.settings.collectAsStateWithLifecycle()
             val f by w.film.collectAsStateWithLifecycle()
             LaunchedEffect(f.aspect, f.playing, s.player.pip) { setPip(f) }
-            LookTheme(s.look, true) {
+            LookTheme(tinted(s.look, p.details.title.back ?: p.details.title.poster), true) {
                 PlayerScreen(f, s.player, s.choice, s.privacy.torrents, remember { Hands(w, audio) }, small) { m ->
                     AndroidView({ SurfaceView(it).also(w::show) }, m, onRelease = w::hide)
                 }
@@ -437,6 +462,7 @@ class PlayerActivity : ComponentActivity() {
         override fun outer(s: Sub) = w.choose(s)
         override fun silence() = w.silence()
         override fun shift(ms: Long) = w.shift(ms)
+        override fun boost(db: Int) = w.boost(db)
         override fun sleep(minutes: Int) = w.sleep(minutes)
         override fun pip() {
             runCatching { enterPictureInPictureMode(params(w.film.value)) }.onFailure { app.engine.say("Телефон этого не разрешает") }
