@@ -83,12 +83,15 @@ private fun ComponentActivity.hide(on: Boolean) =
 class MainActivity : FragmentActivity() {
     private var open by mutableStateOf(false)
     private var asking = false
+    /** A room somebody has sent a link to; entered only after a yes. */
+    var invited by mutableStateOf<String?>(null)
 
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(state)
         val privacy = app.store.settings.value.privacy
         hide(privacy.secure || privacy.lock)
+        if (state == null) invited = Room.code(intent?.dataString)
         setContent {
             val s by app.store.settings.collectAsStateWithLifecycle()
             val dark = when (s.look.theme) {
@@ -105,6 +108,11 @@ class MainActivity : FragmentActivity() {
                 if (open || !s.privacy.lock) Root(app, s, remember { Way() }) else Locked(::ask)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Room.code(intent.dataString)?.let { invited = it }
     }
 
     override fun onStart() {
@@ -134,6 +142,11 @@ class MainActivity : FragmentActivity() {
     private val asked = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
 
     inner class Way : Doors {
+        val invite: String? get() = invited
+        fun answered() {
+            invited = null
+        }
+
         /** The progress in the shade; downloads go on without it as well. */
         fun notes() {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) asked.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -358,6 +371,36 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
             }
         }
     }
+    way.invite?.let { code ->
+        var trouble by remember(code) { mutableStateOf<String?>(null) }
+        var going by remember(code) { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        Sheet("Смотреть вместе?", way::answered) {
+            Text(
+                trouble ?: "Тебя позвали в комнату $code. Сервер комнат и хранилище фильма увидят твой IP.",
+                Modifier.padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BigButton("Не надо", Modifier.weight(1f), quiet = true, onClick = way::answered)
+                BigButton(if (going) "Вхожу…" else "Войти", Modifier.weight(1f), D.drawable.ic_play_arrow, enabled = !going) {
+                    going = true
+                    scope.launch {
+                        try {
+                            val m = Room(app.net.client, code).look(-1).media
+                            if (m == null) trouble = "Комната пуста"
+                            else {
+                                way.answered()
+                                way.play(Play.room(code, m))
+                            }
+                        } catch (e: java.io.IOException) {
+                            trouble = e.message ?: "Нет связи"
+                        }
+                        going = false
+                    }
+                }
+            }
+        }
+    }
     torrent?.let { x ->
         Sheet("Смотреть торрент?", { torrent = null }) {
             TorrentBody(s.privacy.proxy.startsWith("socks"), { torrent = null }) {
@@ -457,7 +500,12 @@ class PlayerActivity : ComponentActivity() {
         override fun next() = w.next()
         override fun again() = w.again()
         override fun switch(s: Source) = w.switch(s)
-        override fun sound(t: Track) = w.choose(t, C.TRACK_TYPE_AUDIO)
+        override fun sound(t: Track) = w.pick(t)
+        override fun mark() = w.mark()
+        override fun together() = w.together()
+        override fun invite(link: String) = startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Давай смотреть вместе: $link"), null))
+        override fun say(text: String) = w.say(text)
+        override fun leave() = w.leave()
         override fun inner(t: Track) = w.choose(t, C.TRACK_TYPE_TEXT)
         override fun outer(s: Sub) = w.choose(s)
         override fun silence() = w.silence()

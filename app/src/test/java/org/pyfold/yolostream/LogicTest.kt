@@ -125,4 +125,16 @@ class LogicTest {
         assertEquals("series", found.first().type)
         assertEquals("tt0816692", Names.search("интерстел").first().id)
     }
+
+    @Test fun rooms() {
+        assertEquals("AbC_-12345", Room.code("yolostream://room/AbC_-12345"))
+        assertNull(Room.code("yolostream://room/../x"))
+        assertNull(Room.code("https://evil.example/r/AbC_-12345"))
+        val s = RoomState(playing = true, at = 1000, stamp = 5000)
+        assertEquals(3000, s.position(7000))
+        assertEquals(1000, s.copy(waiting = true).position(7000))
+        assertEquals(1000, s.copy(playing = false).position(7000))
+        val got = json.decodeFromString<RoomState>("{\"v\":2,\"media\":{\"url\":\"https://x/a\"},\"n\":1,\"said\":[{\"id\":1,\"me\":\"a\",\"text\":\"да\"}],\"people\":2}")
+        assertEquals("https://x/a", got.media?.url)
+    }
 }

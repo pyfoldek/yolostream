@@ -27,6 +27,10 @@ data class Settings(
     val lampac: LampacLook = LampacLook(),
     /** Downloads wait for a network that costs nothing. */
     val wifiLoads: Boolean = false,
+    /** Advertising marked by hand, pairs of beginning and end, for a video in one voice. */
+    val ads: Map<String, List<Long>> = emptyMap(),
+    /** The audio track chosen for a film or a series. */
+    val dubs: Map<String, String> = emptyMap(),
     /** The release each series was last watched in, so that the voices stay the same. */
     val voices: Map<String, String> = emptyMap(),
     /** Where the opening of a season begins and ends, learned from the user. */

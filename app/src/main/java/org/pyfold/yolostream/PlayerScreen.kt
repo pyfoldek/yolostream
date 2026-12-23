@@ -50,6 +50,11 @@ interface Controls {
     fun silence()
     fun shift(ms: Long)
     fun boost(db: Int)
+    fun mark()
+    fun together()
+    fun invite(link: String)
+    fun say(text: String)
+    fun leave()
     fun sleep(minutes: Int)
     fun pip()
     fun close()
@@ -181,6 +186,7 @@ fun PlayerScreen(f: Film, look: PlayerLook, choice: Choice, torrents: Boolean, c
             BigButton("Дальше: ${f.next.season}×${f.next.number}", Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(16.dp), D.drawable.ic_skip_next, onClick = c::next)
         }
     }
+    if (!small) Over(f, c)
     sheet?.let { s -> PlayerSheet(s, f, look, choice, torrents, c) { sheet = null } }
 }
 
@@ -234,6 +240,8 @@ private fun Panel(f: Film, look: PlayerLook, fill: Int, drag: Long?, c: Controls
                 Text(f.name, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (f.line.isNotEmpty()) Text(f.line, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            RoundButton(D.drawable.ic_block, if (f.marking) "Реклама кончилась" else "Здесь реклама", color = if (f.marking) colors.tertiaryContainer else glass, onClick = c::mark)
+            RoundButton(D.drawable.ic_groups, "Смотреть вместе", color = if (f.party != null) colors.primaryContainer else glass) { onSheet("together") }
             RoundButton(D.drawable.ic_picture_in_picture_alt, "Картинка в картинке", color = glass, onClick = c::pip)
             RoundButton(D.drawable.ic_lock, "Заблокировать экран", color = glass, onClick = onLock)
         }
@@ -320,9 +328,15 @@ private fun PlayerSheet(what: String, f: Film, look: PlayerLook, choice: Choice,
         "sound" -> Sheet("Звук", onClose) {
             if (f.sounds.isEmpty()) Text("Дорожек, которые телефон умеет играть, нет", Modifier.padding(6.dp))
             else Group { f.sounds.forEach { t -> Choose(t.name, null, t.on) { c.sound(t) } } }
+            val voices = f.sources.filter { it.kind == Kind.DIRECT && it.text.isNotBlank() && it.text != f.source?.text }.distinctBy { it.text }.take(24)
+            if (voices.isNotEmpty()) {
+                Text("Другая озвучка, с этого же места", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
+                Group { voices.forEach { v -> Choose(v.text.lineSequence().first(), v.name, false) { c.switch(v); onClose() } } }
+            }
             Text("Сделать громче", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
             Chips(listOf(0, 6, 10, 15), { it == f.boost }, { if (it == 0) "Как есть" else "+$it дБ" }, side = 0.dp) { c.boost(it) }
         }
+        "together" -> Sheet("Смотреть вместе", onClose) { TogetherBody(f, c, onClose) }
         "speed" -> Sheet("Скорость и сон", onClose) {
             Chips(listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), { it == f.speed }, { times(it) }, side = 0.dp) { c.speed(it) }
             Text("Остановить через", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
@@ -352,4 +366,38 @@ private fun PlayerSheet(what: String, f: Film, look: PlayerLook, choice: Choice,
 @Composable
 private fun Choose(name: String, text: String?, on: Boolean, onClick: () -> Unit) {
     Line(name, Modifier.semantics { selected = on }, text, onClick = onClick, end = { if (on) Glyph(D.drawable.ic_check, tint = MaterialTheme.colorScheme.primary, size = 28.dp) })
+}
+
+/** What is said over the picture, and the end of advertising while it is awaited. */
+@Composable
+private fun Over(f: Film, c: Controls) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+        val note = f.note ?: if (f.party?.waiting == true) "Ждём, пока у всех загрузится" else null
+        note?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(top = 64.dp).clip(CircleShape).background(colors.inverseSurface).padding(horizontal = 20.dp, vertical = 12.dp), color = colors.inverseOnSurface, style = MaterialTheme.typography.titleSmall) }
+        if (f.marking) BigButton("Реклама кончилась", Modifier.align(Alignment.CenterEnd), D.drawable.ic_check, onClick = c::mark)
+        Column(Modifier.align(Alignment.CenterStart), Arrangement.spacedBy(6.dp)) {
+            f.party?.said?.forEach { Text(it, Modifier.widthIn(max = 280.dp).clip(LocalForm.current.shape(20)).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.titleMedium) }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.TogetherBody(f: Film, c: Controls, onClose: () -> Unit) {
+    val p = f.party
+    if (p == null) {
+        Text(
+            "Друг откроет ссылку, и фильм пойдёт у вас одновременно: пауза и перемотка общие. Ему нужен YoloStream, а твой сервер и токен он не получит, только ссылку на этот фильм.",
+            Modifier.padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+        )
+        BigButton("Позвать друга", Modifier.fillMaxWidth(), D.drawable.ic_groups, onClick = c::together)
+        return
+    }
+    Text("В комнате: ${p.people}", Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.titleLarge)
+    BigButton("Отправить ссылку", Modifier.fillMaxWidth(), D.drawable.ic_share) { c.invite(p.link) }
+    Chips(listOf("😂", "😮", "😭", "❤️", "👍", "🔥"), { false }, { it }, side = 0.dp) { c.say(it); onClose() }
+    var text by remember { mutableStateOf("") }
+    Field(text, "Написать", icon = D.drawable.ic_edit) { text = it.take(120) }
+    if (text.isNotBlank()) BigButton("Отправить", Modifier.fillMaxWidth()) { c.say(text.trim()); onClose() }
+    BigButton(if (p.host) "Закрыть комнату" else "Выйти из комнаты", Modifier.fillMaxWidth(), quiet = true) { c.leave(); onClose() }
 }

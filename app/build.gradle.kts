@@ -11,8 +11,8 @@ android {
         applicationId = "org.pyfold.yolostream"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "1.4.0"
         ndk { abiFilters += (System.getenv("YOLO_ABIS") ?: "arm64-v8a").split(" ") }
     }
     val keystore = System.getenv("YOLOSTREAM_KEYSTORE")

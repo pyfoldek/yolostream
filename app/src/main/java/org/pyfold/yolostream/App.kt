@@ -36,7 +36,15 @@ fun Details.wanted(): Wanted? {
 }
 
 /** What was asked to be played. */
-data class Play(val details: Details, val source: Source)
+data class Play(val details: Details, val source: Source, val join: String? = null) {
+    companion object {
+        /** What the maker of a room is watching. */
+        fun room(code: String, m: Media) = Play(
+            Details(Title("room:$code", "movie", m.title, back = m.back), videoId = "room:$code"),
+            Source(m.title, m.line, "Комната", Kind.DIRECT, m.url, headers = m.headers), code,
+        )
+    }
+}
 
 class App : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
