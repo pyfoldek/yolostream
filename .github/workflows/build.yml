@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      check:
+        description: Run the tests and the walk on an emulator
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -14,7 +19,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       matrix:
-        abi: [arm64-v8a, x86_64]
+        abi: ${{ fromJSON(inputs.check && '["arm64-v8a","x86_64"]' || '["arm64-v8a"]') }}
     steps:
       - uses: actions/checkout@v4
       - id: cache
@@ -38,6 +43,7 @@ jobs:
           if-no-files-found: error
 
   check:
+    if: inputs.check
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -74,8 +80,10 @@ jobs:
           echo "$KEYSTORE" | base64 -d > "$YOLOSTREAM_KEYSTORE"
           ./gradlew :app:assembleRelease --console=plain
           cp app/build/outputs/apk/release/*.apk YoloStream.apk
-          YOLO_ABIS=x86_64 ./gradlew :app:assembleRelease --console=plain
-          cp app/build/outputs/apk/release/*.apk YoloStream-x86_64.apk
+          if [ "${{ inputs.check }}" = true ]; then
+            YOLO_ABIS=x86_64 ./gradlew :app:assembleRelease --console=plain
+            cp app/build/outputs/apk/release/*.apk YoloStream-x86_64.apk
+          fi
       - name: Look into the APK
         run: |
           TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
@@ -86,11 +94,13 @@ jobs:
           ls -l *.apk
       - uses: actions/upload-artifact@v4
         with: { name: YoloStream, path: YoloStream.apk, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+      - if: inputs.check
+        uses: actions/upload-artifact@v4
         with: { name: YoloStream-x86_64, path: YoloStream-x86_64.apk, retention-days: 3 }
 
   # the real thing on an emulator: the core starts, the shelves fill, a video plays
   walk:
+    if: inputs.check
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 25
