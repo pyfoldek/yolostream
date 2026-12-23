@@ -24,6 +24,7 @@ data class Settings(
     val privacy: Privacy = Privacy(),
     val choice: Choice = Choice(),
     val player: PlayerLook = PlayerLook(),
+    val lampac: LampacLook = LampacLook(),
 )
 
 @Serializable
@@ -61,6 +62,12 @@ data class Privacy(
     val torrents: Boolean = false,
     val syncOnStart: Boolean = true,
 )
+
+/** The Lampac NextGen server of the user. */
+@Serializable
+data class LampacLook(val on: Boolean = false, val url: String = "", val token: String = "") {
+    val ready: Boolean get() = on && url.isNotEmpty()
+}
 
 /** What "play" takes from the list of sources. */
 @Serializable

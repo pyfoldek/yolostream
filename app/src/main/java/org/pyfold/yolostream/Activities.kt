@@ -170,6 +170,12 @@ class MainActivity : FragmentActivity() {
 
         override fun web(url: String) = go(Intent(Intent.ACTION_VIEW, url.toUri()))
         override fun say(text: String) = app.engine.say(text)
+        override suspend fun lampac(url: String, token: String): String = try {
+            val n = app.lampac.check(url, token)
+            if (n > 0) "Сервер отвечает. Источников: $n" else "Сервер отвечает, но источников на нём нет"
+        } catch (e: java.io.IOException) {
+            "Не получилось: ${e.message ?: "нет связи"}. Адрес сохранён"
+        }
         fun share(text: String) = go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
         fun play(p: Play) {
             app.play = p
@@ -289,7 +295,7 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
                     "ADDONS" -> {
                         val installed by engine.addons.collectAsStateWithLifecycle()
                         val community by engine.community.collectAsStateWithLifecycle()
-                        AddonsScreen(installed, community, { if (it) engine.loadCommunity() else engine.loadInstalled() }, engine::offer, { way.web(it.url.removeSuffix("manifest.json") + "configure") }, engine::uninstall)
+                        AddonsScreen(installed, community, { if (it) engine.loadCommunity() else engine.loadInstalled() }, engine::offer, { way.web(it.url.removeSuffix("manifest.json") + "configure") }, engine::uninstall, lampac = lampacLine(s.lampac), onLampac = { push("lampac") })
                     }
                     "wheel" -> WheelScreen(remember(shelves, library) { shelves.flatMap { it.titles } + library.titles }, ::pop, onShown)
                     "title" -> details?.let { d ->

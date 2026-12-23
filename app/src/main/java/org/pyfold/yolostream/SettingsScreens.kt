@@ -43,6 +43,8 @@ interface Doors {
     fun forget()
     fun web(url: String)
     fun say(text: String)
+    /** Asks the server whether it is there, and says it in words. */
+    suspend fun lampac(url: String, token: String): String = ""
 }
 
 @Composable
@@ -54,13 +56,14 @@ fun SettingsScreens(at: String, s: Settings, account: String?, shelves: List<She
         "journal" -> JournalPage(s, journal, change, doors, onBack)
         "choice" -> ChoicePage(s, change, onBack)
         "player" -> PlayerPage(s, change, onBack)
+        "lampac" -> LampacPage(s, change, doors, onBack)
         "account" -> AccountPage(s, account, change, doors, onBack)
-        else -> SettingsPage(account, onBack, onOpen)
+        else -> SettingsPage(s, account, onBack, onOpen)
     }
 }
 
 @Composable
-private fun SettingsPage(account: String?, onBack: () -> Unit, onOpen: (String) -> Unit) = Page("Настройки", onBack) {
+private fun SettingsPage(s: Settings, account: String?, onBack: () -> Unit, onOpen: (String) -> Unit) = Page("Настройки", onBack) {
     item {
         Group {
             Line("Вид", text = "Цвет, скругление, плотность", icon = D.drawable.ic_palette, onClick = { onOpen("look") })
@@ -76,6 +79,7 @@ private fun SettingsPage(account: String?, onBack: () -> Unit, onOpen: (String) 
     item {
         Group {
             Line("Выбор источника", text = "Качество, размер, язык", icon = D.drawable.ic_high_quality, onClick = { onOpen("choice") })
+            Line("Lampac NextGen", text = lampacLine(s.lampac), icon = D.drawable.ic_live_tv, onClick = { onOpen("lampac") })
             Line("Плеер", text = "Жесты, субтитры, следующая серия", icon = D.drawable.ic_play_arrow, onClick = { onOpen("player") })
         }
     }
@@ -283,6 +287,60 @@ private fun ChoicePage(s: Settings, change: ((Settings) -> Settings) -> Unit, on
             }
         }
         item { Hint("Качество, размер и язык читаются из названия источника. Если дополнение их не пишет, выбор будет наугад.") }
+    }
+}
+
+fun lampacLine(l: LampacLook): String = when {
+    l.url.isEmpty() -> "Встроенный источник, нужен адрес сервера"
+    !l.on -> "Выключен"
+    else -> l.url.substringAfter("://")
+}
+
+@Composable
+private fun LampacPage(s: Settings, change: ((Settings) -> Settings) -> Unit, doors: Doors, onBack: () -> Unit) {
+    val l = s.lampac
+    var url by rememberSaveable { mutableStateOf(l.url) }
+    // not saveable: it opens the server to anybody
+    var token by remember { mutableStateOf(l.token) }
+    var answer by remember { mutableStateOf("") }
+    var asking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Page("Lampac NextGen", onBack) {
+        if (l.url.isNotEmpty()) item {
+            Group { Toggle("Искать в Lampac", l.on, "Вместе с дополнениями Stremio", D.drawable.ic_live_tv) { v -> change { it.copy(lampac = it.lampac.copy(on = v)) } } }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(url, "192.168.1.5:9118", icon = D.drawable.ic_link, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)) { url = it }
+                Field(token, "Токен, если сервер его просит", icon = D.drawable.ic_key, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), look = PasswordVisualTransformation()) { token = it }
+                BigButton(if (asking) "Проверяю…" else "Проверить и включить", Modifier.fillMaxWidth(), D.drawable.ic_check, enabled = !asking && url.isNotBlank()) {
+                    val found = Lampac.address(url)
+                    if (found == null) {
+                        answer = "Адрес записан неверно"
+                    } else {
+                        url = found.first
+                        if (found.second.isNotEmpty()) token = found.second
+                        val look = LampacLook(true, url, token.trim())
+                        asking = true
+                        scope.launch {
+                            answer = doors.lampac(look.url, look.token)
+                            asking = false
+                            // kept even when the server is silent: it may simply be switched off now
+                            change { it.copy(lampac = look) }
+                        }
+                    }
+                }
+                if (l.url.isNotEmpty()) BigButton("Забыть сервер", Modifier.fillMaxWidth(), quiet = true) {
+                    url = ""
+                    token = ""
+                    answer = ""
+                    change { it.copy(lampac = LampacLook()) }
+                }
+            }
+        }
+        if (answer.isNotEmpty()) item { Hint(answer) }
+        item { Hint("Подойдёт адрес сервера или ссылка плагина online.js. Сервер ставится у себя на компьютере, роутере или VPS, своего у YoloStream нет.") }
+        item { Hint("Сервер видит, что ты открываешь, и твой IP. Он же решает, какие источники опрашивать.") }
     }
 }
 

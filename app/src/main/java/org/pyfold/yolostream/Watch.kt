@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -184,11 +185,13 @@ class Watch(private val context: Context, private val app: App, private val scop
                     uri = Uri.parse("torrent://film")
                     factory = DataSource.Factory { app.torrents.source() }
                 } else {
-                    uri = Uri.parse(s.url)
+                    val real = withContext(Dispatchers.IO) { app.lampac.resolve(s) }
+                    if (real.subs.isNotEmpty()) mine.update { it.copy(outer = (real.subs + it.outer).distinctBy { x -> x.url }) }
+                    uri = Uri.parse(real.url)
                     val http = withContext(Dispatchers.IO) { app.net.streams }
-                    factory = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http).setDefaultRequestProperties(s.headers))
+                    factory = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http).setDefaultRequestProperties(real.headers))
                 }
-                val item = MediaItem.Builder().setUri(uri).setMediaMetadata(
+                val item = MediaItem.Builder().setUri(uri).setMimeType(mime(uri)).setMediaMetadata(
                     MediaMetadata.Builder().setTitle(if (secret) "YoloStream" else d.title.name).setSubtitle(if (secret) null else mine.value.line).build(),
                 ).build()
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -209,7 +212,7 @@ class Watch(private val context: Context, private val app: App, private val scop
         subJob = scope.launch {
             val id = d.videoId ?: d.title.id
             val list = Subs.find(app.net, app.engine.addons.value, d.title.type, id)
-            mine.update { it.copy(outer = list.sortedBy { x -> if (Subs.same(x.lang, settings.player.subtitles)) 0 else 1 }) }
+            mine.update { it.copy(outer = (it.outer + list).distinctBy { x -> x.url }.sortedBy { x -> if (Subs.same(x.lang, settings.player.subtitles)) 0 else 1 }) }
             if (settings.player.subtitlesOn) {
                 delay(1500)
                 if (mine.value.inner.none { it.on }) list.firstOrNull { Subs.same(it.lang, settings.player.subtitles) }?.let(::choose)
@@ -230,6 +233,15 @@ class Watch(private val context: Context, private val app: App, private val scop
             open(play.copy(source = other))
         } else {
             mine.update { it.copy(error = text, waiting = false, stage = "") }
+        }
+    }
+
+    /** A server in between may hide the ending of the name, and with it the kind of the stream. */
+    private fun mime(uri: Uri): String? = uri.toString().lowercase().let {
+        when {
+            ".m3u8" in it -> MimeTypes.APPLICATION_M3U8
+            ".mpd" in it -> MimeTypes.APPLICATION_MPD
+            else -> null
         }
     }
 

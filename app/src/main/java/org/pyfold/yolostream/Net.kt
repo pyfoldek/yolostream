@@ -97,7 +97,7 @@ class Net(cacheDir: File, private val settings: () -> Privacy) : Fetcher {
 
     override fun fetch(method: String, url: String, body: ByteArray): ByteArray {
         // there is no server of Stremio on the phone, and nobody has to wait for it
-        if (url.startsWith("http://127.0.0.1:11470")) throw IOException("Нет сервера")
+        if (url.startsWith("http://127.0.0.1:11470") || url.startsWith(Lampac.NOWHERE)) throw IOException("Нет сервера")
         val r = Request.Builder().url(url)
         if (method == "GET") r.get() else r.method(method, body.toRequestBody("application/json".toMediaType()))
         val request = r.build()

@@ -15,7 +15,25 @@ import coil3.request.crossfade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
+
+/** Null until it is known what exactly to look for. */
+fun Details.wanted(): Wanted? {
+    val video = videoId ?: return null
+    if (title.name.isBlank() || title.type == "tv" || title.type == "channel") return null
+    val e = episodes.firstOrNull { it.id == video }
+    // the page of the film has not come yet
+    if (request == null || e == null && title.type == "series") return null
+    val series = e != null && (e.number > 0) && title.type != "movie"
+    return Wanted(title.type, title.id, video, title.name, title.year?.take(4)?.toIntOrNull() ?: 0, series, if (series) e.season else 0, if (series) e.number else 0)
+}
 
 /** What was asked to be played. */
 data class Play(val details: Details, val source: Source)
@@ -25,6 +43,7 @@ class App : Application(), SingletonImageLoader.Factory {
     val store by lazy { Store(this, scope) }
     val net by lazy { Net(cacheDir) { store.settings.value.privacy } }
     val engine by lazy { Engine(File(filesDir, "core"), net, scope) }
+    val lampac by lazy { Lampac(net) { store.settings.value } }
     val torrents by lazy { Torrents(cacheDir) { store.settings.value.privacy } }
 
     /** Only in memory: after a restart there is nothing to go on with. */
@@ -36,7 +55,25 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(Guard())
+        engine.outside = { store.settings.value.lampac.ready }
+        scope.launch { seekOutside() }
         engine.start(store.settings.value.privacy.syncOnStart)
+    }
+
+    /** Asks Lampac about whatever is open, also when the player goes on to the next episode. */
+    private suspend fun seekOutside() {
+        combine(engine.details, store.settings) { d, s -> if (s.lampac.ready) d?.wanted()?.let { it to s.lampac } else null }
+            .distinctUntilChanged().collectLatest { now ->
+                if (now == null) return@collectLatest engine.add(null)
+                val w = now.first
+                try {
+                    lampac.search(w) { list, waiting -> engine.add(Engine.Extra(w.id, w.video, list, waiting)) }
+                } catch (e: IOException) {
+                    // a question that nobody needs any more is not an error
+                    currentCoroutineContext().ensureActive()
+                    engine.say("Lampac: ${e.message ?: "нет связи"}")
+                }
+            }
     }
 
     /** Locks when the last screen goes, whichever it was. */

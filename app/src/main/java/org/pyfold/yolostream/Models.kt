@@ -76,6 +76,10 @@ data class Source(
     val facts: Facts = Facts(),
     val stream: Stream? = null,
     val request: ResourceRequest? = null,
+    /** Subtitles that came with the source. */
+    val subs: List<Sub> = emptyList(),
+    /** Set when the link itself is still to be asked for. */
+    val later: Later? = null,
 )
 
 @Immutable

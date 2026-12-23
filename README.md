@@ -27,3 +27,7 @@
 
 GitHub Actions, `.github/workflows/build.yml`. Локально: `tools/core.sh`, затем `./gradlew :app:assembleDebug`.
 Снимки экранов рисует `ScreensTest` в `app/build/screens`. `tools/walk.py` проходит приложение на эмуляторе.
+
+## Lampac NextGen
+
+The app can also ask a [Lampac NextGen](https://github.com/lampac-nextgen/lampac) server of your own (Settings, Lampac NextGen). There is no server built in. `Lampac.kt` speaks its JSON API (`lite/events`, `lifeevents`, `lite/{source}?rjson=true`); sources that need RCH are skipped.

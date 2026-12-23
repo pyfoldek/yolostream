@@ -289,7 +289,7 @@ fun MineScreen(l: Library, look: HomeLook, onAsk: (String?, com.stremio.core.mod
 private val gives = mapOf("catalog" to "каталоги", "meta" to "описания", "stream" to "видео", "subtitles" to "субтитры", "addon_catalog" to "список дополнений")
 
 @Composable
-fun AddonsScreen(installed: List<Addon>, community: List<Addon>, onTab: (Boolean) -> Unit, onOffer: (String) -> Unit, onSetup: (Addon) -> Unit, onRemove: (Addon) -> Unit, begin: Boolean = false) {
+fun AddonsScreen(installed: List<Addon>, community: List<Addon>, onTab: (Boolean) -> Unit, onOffer: (String) -> Unit, onSetup: (Addon) -> Unit, onRemove: (Addon) -> Unit, begin: Boolean = false, lampac: String = "Встроенный источник, нужен адрес сервера", onLampac: () -> Unit = {}) {
     var all by rememberSaveable { mutableStateOf(begin) }
     var text by rememberSaveable { mutableStateOf("") }
     var ask by remember { mutableStateOf<Addon?>(null) }
@@ -301,6 +301,7 @@ fun AddonsScreen(installed: List<Addon>, community: List<Addon>, onTab: (Boolean
         }
         if (link) item(key = "add") { BigButton("Открыть ссылку", Modifier.fillMaxWidth(), D.drawable.ic_add) { onOffer(text); text = "" } }
         item(key = "tabs") { Chips(listOf(false, true), { it == all }, { if (it) "От сообщества" else "Установленные" }, side = 0.dp) { all = it; onTab(it) } }
+        if (!all && !link && text.isBlank()) item(key = "lampac") { Group { Line("Lampac NextGen", text = lampac, icon = D.drawable.ic_live_tv, onClick = onLampac) } }
         items(list, key = { it.url }) { a -> AddonCard(a, { onOffer(a.url) }, { onSetup(a) }) { ask = a } }
         item(key = "note") {
             Text(

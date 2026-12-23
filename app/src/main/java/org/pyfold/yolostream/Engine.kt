@@ -101,6 +101,18 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
 
     data class Offer(val url: String, val addon: Addon? = null, val error: String? = null)
 
+    /** Sources that do not come from the core. */
+    data class Extra(val title: String, val video: String, val sources: List<Source>, val waiting: Int)
+
+    @Volatile private var extra: Extra? = null
+    /** Whether sources from outside are to be expected at all. */
+    @Volatile var outside: () -> Boolean = { false }
+
+    fun add(x: Extra?) {
+        extra = x
+        touch(Field.MetaDetails)
+    }
+
     private val dirty = EnumSet.noneOf(Field::class.java)
     private val bell = Channel<Unit>(Channel.CONFLATED)
     private val order = Dispatchers.Default.limitedParallelism(1)
@@ -379,11 +391,14 @@ class Engine(private val dir: File, private val net: Net, private val scope: Cor
         } else {
             old
         }
+        val at = video ?: base.videoId
+        val more = extra?.takeIf { it.title == old.title.id && it.video == at }
+        val hoped = outside() && base.copy(videoId = at).wanted() != null
         details.value = base.copy(
-            videoId = video ?: base.videoId,
-            sources = m.streamsList.filter { it.contentCase == LoadableStreams.ContentCase.READY }.flatMap { s -> s.ready.streamsList.map { it.source(s.title, s.request) } },
-            waiting = m.streamsList.count { it.contentCase == LoadableStreams.ContentCase.LOADING },
-            asked = m.streamsCount,
+            videoId = at,
+            sources = more?.sources.orEmpty() + m.streamsList.filter { it.contentCase == LoadableStreams.ContentCase.READY }.flatMap { s -> s.ready.streamsList.map { it.source(s.title, s.request) } },
+            waiting = m.streamsList.count { it.contentCase == LoadableStreams.ContentCase.LOADING } + if (hoped) more?.waiting ?: 1 else 0,
+            asked = m.streamsCount + if (hoped) 1 else 0,
         )
     }
 
