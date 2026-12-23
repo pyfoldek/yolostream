@@ -1,0 +1,9 @@
+.gradle/
+build/
+target/
+.DS_Store
+local.properties
+*.jks
+engine/src/main/jniLibs/
+stremio-core-protobuf/src/protobuf/
+.kotlin/

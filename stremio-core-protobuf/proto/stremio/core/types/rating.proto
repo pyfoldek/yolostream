@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package stremio.core.types;
+
+option java_multiple_files = true;
+option java_package = "com.stremio.core.types.resource";
+
+enum Rating {
+  WATCHED = 0;
+  LIKED = 1;
+  LOVED = 2;
+}
+
+message RatingInfo {
+  string meta_id = 1;
+  optional Rating status = 2;
+} 

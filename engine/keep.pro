@@ -1,0 +1,5 @@
+-keep class com.stremio.core.Core { *; }
+-keep class com.stremio.core.Storage { *; }
+-keep class com.stremio.core.Storage$Result { *; }
+-keep class com.stremio.core.Storage$Result$* { *; }
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
