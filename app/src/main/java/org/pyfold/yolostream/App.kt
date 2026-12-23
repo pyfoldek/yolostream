@@ -1,7 +1,9 @@
 package org.pyfold.yolostream
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Bundle
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -33,7 +35,26 @@ class App : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(Guard())
         engine.start(store.settings.value.privacy.syncOnStart)
+    }
+
+    /** Locks when the last screen goes, whichever it was. */
+    private inner class Guard : ActivityLifecycleCallbacks {
+        private var shown = 0
+        override fun onActivityStarted(a: Activity) {
+            shown++
+        }
+
+        override fun onActivityStopped(a: Activity) {
+            if (--shown == 0 && !a.isChangingConfigurations) unlocked = false
+        }
+
+        override fun onActivityCreated(a: Activity, state: Bundle?) = Unit
+        override fun onActivityResumed(a: Activity) = Unit
+        override fun onActivityPaused(a: Activity) = Unit
+        override fun onActivitySaveInstanceState(a: Activity, state: Bundle) = Unit
+        override fun onActivityDestroyed(a: Activity) = Unit
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)

@@ -295,7 +295,7 @@ private fun PlayerPage(s: Settings, change: ((Settings) -> Settings) -> Unit, on
             Group {
                 Toggle("Жесты", p.gestures, "Слева яркость, справа громкость, вбок перемотка", D.drawable.ic_swipe) { v -> player { it.copy(gestures = v) } }
                 Pick("Двойное касание") { Chips(listOf(5, 10, 15, 30), { it == p.step }, { "$it с" }, side = 14.dp) { v -> player { it.copy(step = v) } } }
-                Pick("Скорость при удержании") { Chips(listOf(1.5f, 2f, 3f), { it == p.holdSpeed }, { "$it×" }, side = 14.dp) { v -> player { it.copy(holdSpeed = v) } } }
+                Pick("Скорость при удержании") { Chips(listOf(1.5f, 2f, 3f), { it == p.holdSpeed }, { times(it) }, side = 14.dp) { v -> player { it.copy(holdSpeed = v) } } }
                 Pick("Пропуск заставки") { Chips(listOf(0, 60, 85, 90), { it == p.skip }, { if (it == 0) "Нет" else "$it с" }, side = 14.dp) { v -> player { it.copy(skip = v) } } }
             }
         }

@@ -29,7 +29,6 @@ jobs:
           rustup toolchain install 1.98.1 --profile minimal && rustup default 1.98.1
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo install cargo-ndk --locked
-          export ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME"/ndk/28.* | tail -1)"
           tools/core.sh
       - uses: actions/upload-artifact@v4
         with:

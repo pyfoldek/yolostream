@@ -253,8 +253,8 @@ fun FindScreen(
 
 private val sorts = listOf(
     com.stremio.core.models.LibraryWithFilters.Sort.LastWatched to "Недавние",
-    com.stremio.core.models.LibraryWithFilters.Sort.NotWatched to "Не смотрел",
-    com.stremio.core.models.LibraryWithFilters.Sort.Watched to "Смотрел",
+    com.stremio.core.models.LibraryWithFilters.Sort.NotWatched to "Не просмотрено",
+    com.stremio.core.models.LibraryWithFilters.Sort.Watched to "Просмотрено",
     com.stremio.core.models.LibraryWithFilters.Sort.Name to "По алфавиту",
     com.stremio.core.models.LibraryWithFilters.Sort.TimesWatched to "Любимые",
 )

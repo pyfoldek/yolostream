@@ -121,12 +121,6 @@ class MainActivity : FragmentActivity() {
         if (!open) ask()
     }
 
-    override fun onStop() {
-        super.onStop()
-        // the player is another screen of the same app
-        if (!isChangingConfigurations && app.play == null) app.unlocked = false
-    }
-
     private fun ask() {
         if (asking) return
         asking = true
@@ -403,6 +397,12 @@ class PlayerActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(on: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(on, config)
         small = on
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // the lock is on the main screen
+        if (app.store.settings.value.privacy.lock && !app.unlocked) finish()
     }
 
     override fun onStop() {

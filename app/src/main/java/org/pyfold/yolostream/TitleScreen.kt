@@ -69,7 +69,7 @@ fun TitleScreen(
                     BigButton(label, Modifier.fillMaxWidth(), D.drawable.ic_play_arrow, enabled = searching == null) { onPlay(current) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Act(if (t.saved) D.drawable.ic_bookmark_added else D.drawable.ic_bookmark_add, "Моё", t.saved) { onSave(!t.saved) }
-                        Act(D.drawable.ic_done_all, "Смотрел", t.watched) { onWatched(!t.watched) }
+                        Act(D.drawable.ic_done_all, if (t.watched) "Готово" else "Отметить", t.watched) { onWatched(!t.watched) }
                         Act(D.drawable.ic_sort, "Источники", false) { onSources(current) }
                         if (d.trailer != null) Act(D.drawable.ic_movie, "Трейлер", false, onTrailer)
                     }

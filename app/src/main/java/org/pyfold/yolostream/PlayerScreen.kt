@@ -56,6 +56,8 @@ interface Controls {
     fun light(by: Float): Float
 }
 
+fun times(x: Float): String = (if (x % 1f == 0f) x.toInt().toString() else x.toString().replace('.', ',')) + "×"
+
 fun clock(ms: Long): String {
     val s = ms.coerceAtLeast(0) / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
@@ -94,7 +96,9 @@ fun PlayerScreen(f: Film, look: PlayerLook, choice: Choice, torrents: Boolean, c
         }
         picture(part)
         f.picture?.let { Image(it.asImageBitmap(), null, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).fillMaxWidth(0.7f), contentScale = ContentScale.Fit) }
-        f.words?.let { Words(it, look, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shown && !small) 128.dp else 22.dp)) }
+        val over = shown && !locked && !small
+        // the panel takes the bottom, so the words move up and can still be read on a pause
+        f.words?.takeIf { f.error == null }?.let { Words(it, look, if (over) Modifier.align(Alignment.TopCenter).padding(top = 74.dp) else Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) }
         if (small) return@BoxWithConstraints
 
         val width = constraints.maxWidth.toFloat()
@@ -161,7 +165,7 @@ fun PlayerScreen(f: Film, look: PlayerLook, choice: Choice, torrents: Boolean, c
         }
         if (f.waiting && f.error == null) Waiting(f)
         f.error?.let { Failure(it, f, c) { sheet = "sources" } }
-        val said = drag?.let { D.drawable.ic_swipe to clock(it) + "  " + (if (it >= f.at) "+" else "−") + clock(abs(it - f.at)) } ?: if (fast) D.drawable.ic_speed to "${look.holdSpeed}×" else hint
+        val said = drag?.let { D.drawable.ic_swipe to clock(it) + "  " + (if (it >= f.at) "+" else "−") + clock(abs(it - f.at)) } ?: if (fast) D.drawable.ic_speed to times(look.holdSpeed) else hint
         said?.let { (i, t) ->
             Row(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 14.dp).clip(CircleShape).background(MaterialTheme.colorScheme.inverseSurface).padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Glyph(i, tint = MaterialTheme.colorScheme.inverseOnSurface)
@@ -242,7 +246,7 @@ private fun Panel(f: Film, look: PlayerLook, fill: Int, drag: Long?, c: Controls
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text("${clock(drag ?: f.at)} / ${clock(f.long)}", Modifier.weight(1f).padding(start = 6.dp), color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 if (f.sleep > 0) Mark("${f.sleep} мин")
-                if (f.speed != 1f) Mark("${f.speed}×")
+                if (f.speed != 1f) Mark(times(f.speed))
                 RoundButton(D.drawable.ic_subtitles, "Субтитры", color = glass) { onSheet("subtitles") }
                 RoundButton(D.drawable.ic_graphic_eq, "Звук", color = glass) { onSheet("sound") }
                 RoundButton(D.drawable.ic_high_quality, "Источник", color = glass) { onSheet("sources") }
@@ -308,7 +312,7 @@ private fun PlayerSheet(what: String, f: Film, look: PlayerLook, choice: Choice,
             else Group { f.sounds.forEach { t -> Choose(t.name, null, t.on) { c.sound(t) } } }
         }
         "speed" -> Sheet("Скорость и сон", onClose) {
-            Chips(listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), { it == f.speed }, { "$it×" }, side = 0.dp) { c.speed(it) }
+            Chips(listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), { it == f.speed }, { times(it) }, side = 0.dp) { c.speed(it) }
             Text("Остановить через", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium)
             Chips(listOf(0, 15, 30, 45, 60, 90), { it == 0 && f.sleep == 0 || it > 0 && f.sleep == it }, { if (it == 0) "Не надо" else "$it мин" }, side = 0.dp) { c.sleep(it) }
         }
