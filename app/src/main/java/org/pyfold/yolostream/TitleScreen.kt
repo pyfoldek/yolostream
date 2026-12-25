@@ -217,6 +217,7 @@ private fun SourceCard(s: Source, best: Boolean, now: Boolean, onClick: () -> Un
     val c = MaterialTheme.colorScheme
     val f = s.facts
     Tile(Modifier.fillMaxWidth(), if (now) c.primaryContainer else c.surfaceContainerHigh, LocalForm.current.shape(24), PaddingValues(14.dp), onClick) {
+                        val c = MaterialTheme.colorScheme
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (best) Mark("лучший", color = c.primary, ink = c.onPrimary)
             if (f.height > 0) Mark(if (f.height == 2160) "4K" else "${f.height}p")
