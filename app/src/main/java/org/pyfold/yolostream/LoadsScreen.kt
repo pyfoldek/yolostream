@@ -1,5 +1,6 @@
 package org.pyfold.yolostream
 
+import org.pyfold.yolostream.design.slab
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -129,7 +130,7 @@ private fun Series(l: List<Load>, open: Boolean, onOpen: () -> Unit, onPlay: (Lo
         }
         if (open) Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(4.dp)) {
             l.forEach { e ->
-                Row(Modifier.fillMaxWidth().clip(LocalForm.current.shape(20)).background(c.surfaceContainerHigh).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().slab(LocalForm.current.shape(20), c.surfaceContainerHigh).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                         Text(e.line, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(word(e), color = if (e.state == Load.State.ERROR) c.error else c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -1,5 +1,7 @@
 package org.pyfold.yolostream
 
+import org.pyfold.yolostream.design.DesignGroup
+import org.pyfold.yolostream.design.slab
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -118,6 +120,7 @@ private fun LookPage(s: Settings, change: ((Settings) -> Settings) -> Unit, door
     fun look(f: (Look) -> Look) = change { it.copy(look = f(it.look)) }
     val l = s.look
     Page("Вид", onBack) {
+        item { DesignGroup() }
         item {
             Group {
                 Pick("Тема") { Chips(listOf("system" to "Как в системе", "dark" to "Тёмная", "light" to "Светлая"), { it.first == l.theme }, { it.second }, side = 14.dp) { v -> look { it.copy(theme = v.first) } } }
@@ -134,7 +137,7 @@ private fun LookPage(s: Settings, change: ((Settings) -> Settings) -> Unit, door
                             val on = !l.wallpaper && l.seed == x.toInt()
                             val corner by animateDpAsState(if (on) 18.dp else 28.dp, Motion.move(), label = "seed")
                             Box(
-                                Modifier.size(56.dp).clip(RoundedCornerShape(corner)).background(scheme(Color(x), dark = true, amoled = false).primary)
+                                Modifier.size(56.dp).slab(RoundedCornerShape(corner), scheme(Color(x), dark = true, amoled = false).primary)
                                     .selectable(on, role = Role.RadioButton) { look { it.copy(seed = x.toInt(), wallpaper = false) } }.semantics { contentDescription = "Цвет " + (seeds.indexOf(x) + 1) },
                                 Alignment.Center,
                             ) { if (on) Glyph(D.drawable.ic_check, tint = Color.Black) }
@@ -154,7 +157,7 @@ private fun LookPage(s: Settings, change: ((Settings) -> Settings) -> Unit, door
                 Pick("Значок") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(icons) { (name, color) ->
-                            Box(Modifier.size(64.dp).clip(LocalForm.current.shape(22)).background(Color(color)).clickable(role = Role.Button) { doors.icon(name) }.semantics { contentDescription = "Значок $name" }, Alignment.Center) {
+                            Box(Modifier.size(64.dp).slab(LocalForm.current.shape(22), Color(color)).clickable(role = Role.Button) { doors.icon(name) }.semantics { contentDescription = "Значок $name" }, Alignment.Center) {
                                 Glyph(D.drawable.ic_play_arrow, tint = Color.White, size = 40.dp)
                             }
                         }

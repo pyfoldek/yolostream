@@ -10,6 +10,7 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    api("androidx.graphics:graphics-shapes:1.1.0")
     api(platform(libs.compose.bom))
     api(libs.compose.foundation)
     api(libs.compose.material3)

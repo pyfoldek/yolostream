@@ -1,5 +1,6 @@
 package org.pyfold.yolostream
 
+import org.pyfold.yolostream.design.slab
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -72,7 +73,7 @@ fun HomeScreen(
             Column(verticalArrangement = Arrangement.spacedBy(form.space(8))) {
                 ShelfName(s.name) { onShelf(s) }
                 LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (s.loading) items(5) { Box(Modifier.width(look.poster.dp).aspectRatio(2f / 3f).clip(form.shape(22)).background(MaterialTheme.colorScheme.surfaceContainer)) }
+                    if (s.loading) items(5) { Box(Modifier.width(look.poster.dp).aspectRatio(2f / 3f).slab(form.shape(22), MaterialTheme.colorScheme.surfaceContainer)) }
                     items(s.titles.size.coerceAtMost(30), key = { s.titles[it].id }, contentType = { "poster" }) { i ->
                         val t = s.titles[i]
                         Poster(t, Modifier.width((look.poster * (t.ratio / (2f / 3f)).coerceAtMost(1.8f)).dp), look.names, { onHold(t) }, if (i < 10 && s.key.endsWith("|top")) i + 1 else 0) { onTitle(t) }
@@ -133,7 +134,7 @@ private fun Heroes(titles: List<Title>, onTitle: (Title) -> Unit) {
         repeat(titles.size) { i ->
             val on = i == pager.currentPage
             val width by animateDpAsState(if (on) 26.dp else 8.dp, Motion.move(), label = "dot")
-            Box(Modifier.size(width.coerceAtLeast(1.dp), 8.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest))
+            Box(Modifier.size(width.coerceAtLeast(1.dp), 8.dp).slab(CircleShape, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest))
         }
     }
 }
@@ -144,12 +145,12 @@ private fun Going(t: Title, onLong: () -> Unit, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val c = MaterialTheme.colorScheme
     Box(
-        Modifier.springy(source).width(272.dp).aspectRatio(16f / 10f).clip(LocalForm.current.shape(28)).background(c.surfaceContainer)
+        Modifier.springy(source).width(272.dp).aspectRatio(16f / 10f).slab(LocalForm.current.shape(28), c.surfaceContainer)
             .combinedClickable(source, null, role = Role.Button, onClickLabel = "Продолжить", onLongClick = onLong, onClick = onClick),
     ) {
         Picture(t.back ?: Names.back(t.id) ?: t.poster, null, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.2f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f))))
-        Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(44.dp).clip(CircleShape).background(c.primary), Alignment.Center) { Glyph(D.drawable.ic_play_arrow, tint = c.onPrimary, size = 28.dp) }
+        Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(44.dp).slab(CircleShape, c.primary), Alignment.Center) { Glyph(D.drawable.ic_play_arrow, tint = c.onPrimary, size = 28.dp) }
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp), Arrangement.spacedBy(4.dp)) {
             Text(t.label, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val ep = t.videoId?.split(':')?.takeIf { it.size >= 3 }?.let { "${it[it.size - 2]}×${it.last()}" }
@@ -257,7 +258,7 @@ fun FindScreen(
             if (found.isEmpty()) item("none", wide) { Text("Ничего не нашлось", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium) }
             for (s in found) {
                 item("name " + s.key, wide) { Text(s.name, Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge) }
-                if (s.loading) items(3, contentType = { "wait" }) { Box(Modifier.aspectRatio(2f / 3f).clip(form.shape(22)).background(MaterialTheme.colorScheme.surfaceContainer)) }
+                if (s.loading) items(3, contentType = { "wait" }) { Box(Modifier.aspectRatio(2f / 3f).slab(form.shape(22), MaterialTheme.colorScheme.surfaceContainer)) }
                 items(s.titles, key = { s.key + it.id }, contentType = { "poster" }) { t -> Poster(t, names = look.names, onLong = { onHold(t) }) { onTitle(t) } }
             }
         }

@@ -86,7 +86,7 @@ abstract class Shots {
     }
     protected val controls = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Controls::class.java)) { _, m, _ -> if (m.returnType == java.lang.Float.TYPE) 0f else null } as Controls
 
-    protected fun shoot(name: String, look: Look = Look(), dark: Boolean = true, tab: Tab? = null, content: @Composable () -> Unit) {
+    protected fun shoot(name: String, look: Look = Look(), dark: Boolean = System.getenv("LIGHT") == null, tab: Tab? = null, content: @Composable () -> Unit) {
         rule.mainClock.autoAdvance = false
         val art = AsyncImagePreviewHandler { r -> ColorImage(android.graphics.Color.HSVToColor(floatArrayOf((r.data.hashCode() * 47 and 0xFFFF) % 360f, 0.45f, 0.62f))) }
         rule.setContent {

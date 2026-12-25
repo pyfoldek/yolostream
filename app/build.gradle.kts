@@ -11,8 +11,8 @@ android {
         applicationId = "org.pyfold.yolostream"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 8
+        versionName = "1.6.0"
         ndk { abiFilters += (System.getenv("YOLO_ABIS") ?: "arm64-v8a").split(" ") }
     }
     val keystore = System.getenv("YOLOSTREAM_KEYSTORE")
@@ -54,6 +54,8 @@ dependencies {
     implementation(libs.coroutines)
     implementation(libs.serialization)
     implementation(libs.biometric)
+    // the one biometric brings breaks asking for permissions
+    implementation("androidx.fragment:fragment:1.8.9")
     implementation(libs.okhttp)
     implementation(libs.okhttp.doh)
     implementation(libs.coil)

@@ -1,5 +1,6 @@
 package org.pyfold.yolostream
 
+import org.pyfold.yolostream.design.slab
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -349,7 +350,7 @@ fun Root(app: App, s: Settings, way: MainActivity.Way) {
         if (message.isNotEmpty()) said = message
         AnimatedVisibility(message.isNotEmpty(), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(12.dp), enter = slideInVertically(Motion.move()) { -it * 2 } + fadeIn(), exit = scaleOut(Motion.move(), 0.9f) + fadeOut()) {
             Text(
-                said, Modifier.clip(LocalForm.current.shape(24)).background(MaterialTheme.colorScheme.inverseSurface).padding(horizontal = 22.dp, vertical = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                said, Modifier.slab(LocalForm.current.shape(24), MaterialTheme.colorScheme.inverseSurface).padding(horizontal = 22.dp, vertical = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.titleSmall,
             )
         }

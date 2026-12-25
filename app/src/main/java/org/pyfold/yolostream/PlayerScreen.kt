@@ -1,5 +1,6 @@
 package org.pyfold.yolostream
 
+import org.pyfold.yolostream.design.slab
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -173,7 +174,7 @@ fun PlayerScreen(f: Film, look: PlayerLook, choice: Choice, torrents: Boolean, c
         f.error?.let { Failure(it, f, c) { sheet = "sources" } }
         val said = drag?.let { D.drawable.ic_swipe to clock(it) + "  " + (if (it >= f.at) "+" else "−") + clock(abs(it - f.at)) } ?: if (fast) D.drawable.ic_speed to times(look.holdSpeed) else hint
         said?.let { (i, t) ->
-            Row(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 14.dp).clip(CircleShape).background(MaterialTheme.colorScheme.inverseSurface).padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 14.dp).slab(CircleShape, MaterialTheme.colorScheme.inverseSurface).padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Glyph(i, tint = MaterialTheme.colorScheme.inverseOnSurface)
                 Text(t, color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.titleMedium)
             }
@@ -195,7 +196,7 @@ private fun Words(text: String, look: PlayerLook, modifier: Modifier) {
     val size = look.subtitleSize.sp
     Text(
         text,
-        modifier.padding(horizontal = 40.dp).then(if (look.subtitleBack) Modifier.clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 6.dp) else Modifier),
+        modifier.padding(horizontal = 40.dp).then(if (look.subtitleBack) Modifier.slab(RoundedCornerShape(14.dp), Color.Black.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 6.dp) else Modifier),
         color = Color.White, fontSize = size, lineHeight = size * 1.3f, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
         style = androidx.compose.ui.text.TextStyle(shadow = Shadow(Color.Black, Offset(0f, 2f), 8f)),
     )
@@ -256,7 +257,7 @@ private fun Panel(f: Film, look: PlayerLook, fill: Int, drag: Long?, c: Controls
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
             if (f.skip != null || look.skip > 0 && f.series && f.at in 5_000..420_000) {
-                Row(Modifier.align(Alignment.End).clip(LocalForm.current.shape(22)).background(colors.secondaryContainer).clickable(role = Role.Button) { c.seek(f.skip ?: (f.at + look.skip * 1000L)) }.padding(horizontal = 18.dp, vertical = 13.dp)) {
+                Row(Modifier.align(Alignment.End).slab(LocalForm.current.shape(22), colors.secondaryContainer).clickable(role = Role.Button) { c.seek(f.skip ?: (f.at + look.skip * 1000L)) }.padding(horizontal = 18.dp, vertical = 13.dp)) {
                     Text(if (f.skip != null) "Пропустить" else "Заставка +${look.skip} с", color = colors.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -281,7 +282,7 @@ private fun Big(icon: Int, name: String, size: Dp, back: Color, ink: Color, shap
 @Composable
 private fun Big(icon: Int, name: String, size: Dp, back: Color, ink: Color, shape: Shape = CircleShape, mirror: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Box(Modifier.springy(source, 0.88f).size(size).clip(shape).background(back).clickable(source, null, role = Role.Button, onClick = onClick).semantics { contentDescription = name }, Alignment.Center) {
+    Box(Modifier.springy(source, 0.88f).size(size).slab(shape, back).clickable(source, null, role = Role.Button, onClick = onClick).semantics { contentDescription = name }, Alignment.Center) {
         Glyph(icon, if (mirror) Modifier.scale(-1f, 1f) else Modifier, ink, size * 0.52f)
     }
 }
@@ -314,9 +315,9 @@ private fun Track(f: Film, drag: Long?, onDrag: (Long?) -> Unit, onSeek: (Long) 
         Alignment.CenterStart,
     ) {
         val whole = f.long.coerceAtLeast(1).toFloat()
-        Box(Modifier.fillMaxWidth().height(thick).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))) {
+        Box(Modifier.fillMaxWidth().height(thick).slab(CircleShape, Color.White.copy(alpha = 0.22f))) {
             Box(Modifier.fillMaxHeight().fillMaxWidth((f.loaded / whole).coerceIn(0f, 1f)).background(Color.White.copy(alpha = 0.25f)))
-            Box(Modifier.fillMaxHeight().fillMaxWidth(((drag ?: f.at) / whole).coerceIn(0f, 1f)).clip(CircleShape).background(c.primary))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(((drag ?: f.at) / whole).coerceIn(0f, 1f)).slab(CircleShape, c.primary))
         }
     }
 }
@@ -374,10 +375,10 @@ private fun Over(f: Film, c: Controls) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         val note = f.note ?: if (f.party?.waiting == true) "Ждём, пока у всех загрузится" else null
-        note?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(top = 64.dp).clip(CircleShape).background(colors.inverseSurface).padding(horizontal = 20.dp, vertical = 12.dp), color = colors.inverseOnSurface, style = MaterialTheme.typography.titleSmall) }
+        note?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(top = 64.dp).slab(CircleShape, colors.inverseSurface).padding(horizontal = 20.dp, vertical = 12.dp), color = colors.inverseOnSurface, style = MaterialTheme.typography.titleSmall) }
         if (f.marking) BigButton("Реклама кончилась", Modifier.align(Alignment.CenterEnd), D.drawable.ic_check, onClick = c::mark)
         Column(Modifier.align(Alignment.CenterStart), Arrangement.spacedBy(6.dp)) {
-            f.party?.said?.forEach { Text(it, Modifier.widthIn(max = 280.dp).clip(LocalForm.current.shape(20)).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.titleMedium) }
+            f.party?.said?.forEach { Text(it, Modifier.widthIn(max = 280.dp).slab(LocalForm.current.shape(20), Color.Black.copy(alpha = 0.65f)).padding(horizontal = 16.dp, vertical = 9.dp), color = Color.White, style = MaterialTheme.typography.titleMedium) }
         }
     }
 }

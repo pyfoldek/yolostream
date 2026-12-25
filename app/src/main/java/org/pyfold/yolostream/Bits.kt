@@ -1,5 +1,8 @@
 package org.pyfold.yolostream
 
+import org.pyfold.yolostream.design.Wall
+import org.pyfold.yolostream.design.slab
+import org.pyfold.yolostream.design.DockPaint
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -52,17 +55,17 @@ enum class Tab(val title: String, val icon: Int) {
 fun Dock(tab: Tab, onTab: (Tab) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.navigationBarsPadding().padding(bottom = 10.dp).clip(CircleShape).background(c.surfaceContainerHigh).padding(7.dp),
+        Modifier.navigationBarsPadding().padding(bottom = 10.dp).slab(CircleShape, DockPaint.back).padding(7.dp),
         Arrangement.spacedBy(4.dp),
         Alignment.CenterVertically,
     ) {
         for (t in Tab.entries) {
             val on = t == tab
             val source = remember { MutableInteractionSource() }
-            val back by animateColorAsState(if (on) c.primary else c.surfaceContainerHigh, Motion.fade(), label = "back")
-            val ink by animateColorAsState(if (on) c.onPrimary else c.onSurfaceVariant, Motion.fade(), label = "ink")
+            val back by animateColorAsState(if (on) DockPaint.chosen else DockPaint.rest, Motion.fade(), label = "back")
+            val ink by animateColorAsState(DockPaint.ink(on), Motion.fade(), label = "ink")
             Row(
-                Modifier.springy(source, 0.92f).clip(CircleShape).background(back)
+                Modifier.springy(source, 0.92f).slab(CircleShape, back)
                     .selectable(on, source, null, role = Role.Tab) { onTab(t) }
                     .semantics { contentDescription = t.title }
                     .height(58.dp).padding(horizontal = 18.dp),
@@ -97,7 +100,7 @@ fun Heading(title: String, back: (() -> Unit)? = null, modifier: Modifier = Modi
 
 /** A list under a large title. */
 @Composable
-fun Page(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) {
+fun Page(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) = Wall(title) {
     val e = edges()
     LazyColumn(
         Modifier.fillMaxSize().imePadding(),
@@ -147,7 +150,7 @@ fun Picture(url: String?, name: String?, modifier: Modifier = Modifier, fit: Con
 
 @Composable
 fun Mark(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.secondaryContainer, ink: Color = MaterialTheme.colorScheme.onSecondaryContainer) {
-    Text(text, modifier.clip(LocalForm.current.shape(11)).background(color).padding(horizontal = 10.dp, vertical = 5.dp), color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    Text(text, modifier.slab(LocalForm.current.shape(11), color).padding(horizontal = 10.dp, vertical = 5.dp), color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -167,7 +170,7 @@ fun Poster(t: Title, modifier: Modifier = Modifier, names: Boolean = false, onLo
                 Text("$rank", Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 2.dp).clearAndSetSemantics {}, color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontSize = 54.sp, lineHeight = 58.sp, fontWeight = FontWeight.Black))
             }
             if (t.watched) {
-                Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(26.dp).clip(CircleShape).background(c.primary), Alignment.Center) { Glyph(D.drawable.ic_check, tint = c.onPrimary, size = 18.dp) }
+                Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(26.dp).slab(CircleShape, c.primary), Alignment.Center) { Glyph(D.drawable.ic_check, tint = c.onPrimary, size = 18.dp) }
             } else if (t.fresh > 0) {
                 Mark("+${t.fresh}", Modifier.align(Alignment.TopEnd).padding(7.dp), c.tertiary, c.onTertiary)
             }
@@ -182,8 +185,8 @@ fun Poster(t: Title, modifier: Modifier = Modifier, names: Boolean = false, onLo
 @Composable
 fun Bar(part: Float, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
-    Box(modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0.02f, 1f)).clip(CircleShape).background(c.primary))
+    Box(modifier.fillMaxWidth().height(6.dp).slab(CircleShape, Color.Black.copy(alpha = 0.55f))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0.02f, 1f)).slab(CircleShape, c.primary))
     }
 }
 

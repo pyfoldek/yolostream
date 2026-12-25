@@ -1,5 +1,6 @@
 package org.pyfold.yolostream
 
+import org.pyfold.yolostream.design.slab
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -157,7 +158,7 @@ private fun RowScope.Act(icon: Int, name: String, on: Boolean, onClick: () -> Un
     val back by animateColorAsState(if (on) c.primaryContainer else c.surfaceContainer, Motion.fade(), label = "act")
     val ink = if (on) c.onPrimaryContainer else c.onSurface
     Column(
-        Modifier.weight(1f).springy(source, 0.93f).clip(LocalForm.current.shape(24)).background(back).toggleableOrClick(source, on, onClick).padding(vertical = 12.dp),
+        Modifier.weight(1f).springy(source, 0.93f).slab(LocalForm.current.shape(24), back).toggleableOrClick(source, on, onClick).padding(vertical = 12.dp),
         Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally,
     ) {
         Glyph(icon, tint = ink, size = 26.dp)
@@ -174,13 +175,13 @@ private fun EpisodeCard(x: Episode, current: Boolean, load: Load?, onLoad: () ->
     val c = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     Row(
-        Modifier.padding(horizontal = 10.dp).springy(source, 0.98f).fillMaxWidth().clip(LocalForm.current.shape(26)).background(if (current) c.secondaryContainer else c.surfaceContainer)
+        Modifier.padding(horizontal = 10.dp).springy(source, 0.98f).fillMaxWidth().slab(LocalForm.current.shape(26), if (current) c.secondaryContainer else c.surfaceContainer)
             .combinedClickable(source, null, enabled = !x.soon, role = Role.Button, onLongClickLabel = "Отметить", onLongClick = onMark, onClick = onClick).padding(8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(LocalForm.current.shape(20))) {
             Picture(x.picture, x.number.toString(), Modifier.fillMaxSize())
-            if (x.watched) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape).background(c.primary), Alignment.Center) { Glyph(D.drawable.ic_check, tint = c.onPrimary, size = 17.dp) }
+            if (x.watched) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).slab(CircleShape, c.primary), Alignment.Center) { Glyph(D.drawable.ic_check, tint = c.onPrimary, size = 17.dp) }
             else if (x.progress > 0.01f) Bar(x.progress, Modifier.align(Alignment.BottomCenter).padding(7.dp))
         }
         Column(Modifier.weight(1f)) {
